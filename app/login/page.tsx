@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getConfigProblems } from "@/lib/config-check";
@@ -29,6 +30,9 @@ export default function LoginPage(props: PageProps<"/login">) {
 }
 
 async function LoginGate({ searchParams }: { searchParams: PageProps<"/login">["searchParams"] }) {
+  // The config check talks to storage, which must happen per request, never
+  // while prerendering at build time (the Blob SDK reads the current time).
+  await connection();
   const problems = await getConfigProblems();
   if (problems.length > 0) {
     return (

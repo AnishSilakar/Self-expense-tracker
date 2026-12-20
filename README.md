@@ -1,0 +1,84 @@
+# Monthly Expense Tracker
+
+A personal finance app built with Next.js 16 (App Router), TypeScript and Tailwind CSS. It tracks monthly income, expenses and savings against a percentage-based budget, produces monthly and yearly reports, and emails an alert when a month's balance goes negative. All data is stored as JSON files: in a **private Vercel Blob store** in production, or in `./data` during local development.
+
+## Features
+
+- **Authentication**: email + password sign-in. Passwords are hashed with scrypt, and sessions are HMAC-signed, httpOnly cookies that last 7 days. `proxy.ts` redirects signed-out visitors, and every page, Server Action and API route re-verifies the session against `users.json`. Changing your password signs out every other device. Failed logins are throttled.
+- **Budget**: NPR 80,000 default monthly income, with optional per-month overrides. The default allocation is Daily Expenses 55%, Clothes & Entertainment 5%, Loan & Interest 10%, Travel & Festival Savings 15% and Future Savings/Investment 15%. Income, overrides, categories and percentages all have full create, read, update and delete (CRUD). Total allocation can't exceed 100%.
+- **Records**: create, list, filter, edit and delete income and expense records. Each record has an amount, type, category, reason, date, and the year and month derived from the date. Editing a record's date into another month moves it to that month's file.
+- **Dashboard**: income, expenses, savings and remaining balance; budget vs. actual per category; daily spending chart; the year's month-by-month chart and table; recent records. If a month has no income recorded yet, a one-click "Record salary" button adds it.
+- **Reports**: a monthly report (category breakdown, income sources, daily activity, every record, comparison with last month) and a yearly report (month-wise summary, category totals). Both can be exported to CSV or printed.
+- **Negative balance alert**: when a month's balance (income − expenses − savings) first drops below zero, the app sends one email through Resend, by default to `anishsilakar5@gmail.com`. It sends again only if the balance recovers and then goes negative again. You can change the recipient, turn alerts off, or send a test email in Settings.
+
+## Data layout
+
+```
+users.json
+settings.json            # currency, timezone, default income, per-month income, alert settings
+categories.json          # name, type, percentage, savings flag, colour
+transactions/
+  2026/
+    12.json              # income + expense records for December 2026
+  2027/
+    01.json
+```
+
+Every write is validated with zod before it is saved. Writes are read-modify-write with optimistic concurrency: on Blob, `ifMatch` ETags; locally, content hashes plus atomic temp-file renames. A concurrent update is retried and is never silently overwritten.
+
+## Local development
+
+```bash
+npm install
+cp .env.example .env.local   # then fill in SESSION_SECRET, ADMIN_EMAIL, ADMIN_PASSWORD
+npm run dev
+```
+
+Sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`. The account is created on first start, and only the password hash is stored. Without `BLOB_READ_WRITE_TOKEN`, data goes to `./data` (git-ignored).
+
+Generate a session secret:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+```
+
+## Deploying to Vercel
+
+1. Push the repository to GitHub and import it in Vercel.
+2. In **Storage**, create a **Blob** store with **private** access and connect it to the project. This sets `BLOB_READ_WRITE_TOKEN`.
+3. Add these environment variables in **Settings → Environment Variables**:
+
+   | Variable | Value |
+   |---|---|
+   | `SESSION_SECRET` | random string, at least 32 characters |
+   | `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | initial account (password at least 8 characters) |
+   | `RESEND_API_KEY` | from resend.com |
+   | `ALERT_EMAIL_FROM` | a sender on a domain you verified in Resend, e.g. `Expense Tracker <alerts@yourdomain.com>` |
+   | `ALERT_EMAIL_TO` | `anishsilakar5@gmail.com` (default recipient on first run) |
+   | `APP_URL` | your deployment URL, used for links in alert emails |
+
+4. Deploy, sign in, then open **Profile & Settings → Send test email** to confirm that alerts are delivered.
+
+On Vercel the app refuses to start writing data if no Blob store is connected. Vercel's filesystem is ephemeral, so it never falls back to local files there.
+
+> **Resend sender:** the `onboarding@resend.dev` test sender only delivers to the email address that owns the Resend account. To deliver to any other address, verify a domain in Resend and use it in `ALERT_EMAIL_FROM`.
+
+## Project structure
+
+```
+proxy.ts                     optimistic auth redirect (Next 16 "proxy", formerly middleware)
+app/login                    sign-in page + login/logout actions
+app/(app)/dashboard          overview
+app/(app)/transactions       list, new, [year]/[month]/[id]/edit, actions
+app/(app)/budget             monthly income + allocation editor
+app/(app)/categories         category CRUD
+app/(app)/reports/monthly    monthly report
+app/(app)/reports/yearly     yearly report
+app/(app)/settings           profile, password, alerts, preferences
+app/api/export               CSV export (authenticated)
+lib/storage                  Blob / filesystem drivers + validated JSON store
+lib/repo                     users, settings, categories, transactions
+lib/auth                     password hashing, session tokens, Data Access Layer
+lib/finance.ts               monthly / yearly calculations
+lib/alerts.ts, lib/email.ts  negative balance alert via Resend
+```

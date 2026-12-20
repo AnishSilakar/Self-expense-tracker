@@ -98,7 +98,54 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/transa
             </EmptyState>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          {/* Phones: one card per record */}
+          <ul className="divide-y divide-slate-100 sm:hidden">
+            {rows.map((t) => {
+              const cat = catById.get(t.categoryId);
+              return (
+                <li key={t.id} className="px-4 py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-slate-900">{t.description || cat?.name || t.categoryName}</p>
+                      <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
+                        <Swatch color={cat?.color ?? "#8a8a8a"} />
+                        <span className="truncate">{cat?.name ?? `${t.categoryName} (deleted)`}</span>
+                        <span aria-hidden>·</span>
+                        <span className="whitespace-nowrap">{formatDate(t.date)}</span>
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className={`text-sm font-semibold tabular-nums ${t.type === "income" ? "text-blue-700" : "text-slate-900"}`}>
+                        {t.type === "income" ? "+" : "−"}{formatMoney(t.amount, currency)}
+                      </p>
+                      <TypeBadge type={t.type} />
+                    </div>
+                  </div>
+                  <div className="no-print mt-2 flex justify-end gap-1">
+                    <Link href={`/transactions/${t.year}/${pad2(t.month)}/${t.id}/edit`} className="btn-ghost px-2 py-1 text-xs">Edit</Link>
+                    <form action={deleteTransactionAction}>
+                      <input type="hidden" name="id" value={t.id} />
+                      <input type="hidden" name="month" value={mk} />
+                      <ConfirmButton message="Delete this record? This cannot be undone." className="btn-ghost px-2 py-1 text-xs text-red-700 hover:bg-red-50" pendingLabel="…">
+                        Delete
+                      </ConfirmButton>
+                    </form>
+                  </div>
+                </li>
+              );
+            })}
+            <li className="flex items-center justify-between bg-slate-50 px-4 py-3 text-sm">
+              <span className="text-slate-500">{rows.length} shown</span>
+              <span className="text-right tabular-nums">
+                <span className="block text-blue-700">+{formatMoney(filteredIncome, currency)}</span>
+                <span className="block">−{formatMoney(filteredExpense, currency)}</span>
+              </span>
+            </li>
+          </ul>
+
+          {/* Tablets and up: table */}
+          <div className="relative hidden overflow-x-auto sm:block">
             <table className="table-base">
               <thead>
                 <tr>
@@ -155,6 +202,7 @@ async function Transactions({ searchParams }: { searchParams: PageProps<"/transa
               </tfoot>
             </table>
           </div>
+          </>
         )}
       </section>
     </>

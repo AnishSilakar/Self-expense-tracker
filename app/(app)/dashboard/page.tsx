@@ -181,7 +181,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/dashboard
       </div>
 
       <Card className="mt-6" title={`${period.year} month-wise summary`} description="Click a month to open it">
-        <div className="-mx-5 -my-5 overflow-x-auto">
+        <div className="-mx-5 -my-5 relative overflow-x-auto">
           <table className="table-base">
             <thead>
               <tr>

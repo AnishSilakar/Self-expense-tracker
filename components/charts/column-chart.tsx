@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { formatCompact, formatMoney } from "@/lib/format";
 
 export type Series = { key: string; name: string; color: string };
@@ -22,9 +22,21 @@ export function ColumnChart({ data, series, currency, height = 240, ariaLabel, l
 }) {
   const [active, setActive] = useState<number | null>(null);
   const id = useId();
+  const containerRef = useRef<HTMLDivElement>(null);
+  // Lay out at the real pixel width so text stays 11px on every screen size.
+  const [width, setWidth] = useState(720);
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const w = Math.round(entry.contentRect.width);
+      if (w > 0) setWidth(w);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
-  const width = 720;
-  const margin = { top: 12, right: 8, bottom: 26, left: 44 };
+  const margin = { top: 12, right: 8, bottom: 26, left: 40 };
   const plotW = width - margin.left - margin.right;
   const plotH = height - margin.top - margin.bottom;
 
@@ -34,6 +46,8 @@ export function ColumnChart({ data, series, currency, height = 240, ariaLabel, l
   }, [data, series]);
 
   const band = plotW / Math.max(data.length, 1);
+  // Thin out x-axis labels so they never overlap (about 28px per label).
+  const step = Math.max(labelEvery, Math.ceil(28 / band));
   const gap = 2;
   const groupPad = Math.max(band * 0.2, 2);
   const colW = Math.min(24, Math.max(2, (band - groupPad - gap * (series.length - 1)) / series.length));
@@ -44,7 +58,7 @@ export function ColumnChart({ data, series, currency, height = 240, ariaLabel, l
   const tooltipLeft = active !== null ? ((margin.left + band * active + band / 2) / width) * 100 : 0;
 
   return (
-    <div className="relative">
+    <div className="relative" ref={containerRef}>
       {series.length > 1 && (
         <ul className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600" aria-label="Legend">
           {series.map((s) => (
@@ -90,7 +104,7 @@ export function ColumnChart({ data, series, currency, height = 240, ariaLabel, l
                   />
                 );
               })}
-              {i % labelEvery === 0 && (
+              {i % step === 0 && (
                 <text x={margin.left + band * i + band / 2} y={height - 8} textAnchor="middle" fontSize={11} fill="var(--chart-ink-2)">
                   {d.label}
                 </text>

@@ -20,14 +20,14 @@ export function Card({ title, description, action, children, className = "" }: {
   title?: string; description?: ReactNode; action?: ReactNode; children: ReactNode; className?: string;
 }) {
   return (
-    <section className={`card ${className}`}>
+    <section className={`card min-w-0 ${className}`}>
       {(title || action) && (
         <header className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
-          <div>
+          <div className="min-w-0">
             {title && <h2 className="text-sm font-semibold text-slate-900">{title}</h2>}
             {description && <p className="mt-0.5 text-xs text-slate-500">{description}</p>}
           </div>
-          {action}
+          {action && <div className="shrink-0 whitespace-nowrap">{action}</div>}
         </header>
       )}
       <div className="p-5">{children}</div>

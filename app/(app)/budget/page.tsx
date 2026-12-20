@@ -32,7 +32,7 @@ async function Budget() {
 
   return (
     <div className="grid gap-6 xl:grid-cols-5">
-      <div className="space-y-6 xl:col-span-2">
+      <div className="min-w-0 space-y-6 xl:col-span-2">
         <Card title="Monthly income">
           <DefaultIncomeForm value={settings.defaultMonthlyIncome} currency={settings.currency} />
         </Card>

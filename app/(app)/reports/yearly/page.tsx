@@ -72,7 +72,7 @@ async function Report({ searchParams }: { searchParams: PageProps<"/reports/year
 
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         <Card title="Month-wise summary">
-          <div className="-mx-5 -my-5 overflow-x-auto">
+          <div className="-mx-5 -my-5 relative overflow-x-auto">
             <table className="table-base">
               <thead>
                 <tr><th>Month</th><th className="text-right">Income</th><th className="text-right">Expenses</th><th className="text-right">Savings</th><th className="text-right">Balance</th></tr>
@@ -105,7 +105,7 @@ async function Report({ searchParams }: { searchParams: PageProps<"/reports/year
 
         <Card title="Categories for the year" description="Budget counts only months with records">
           {y.categories.length === 0 ? <EmptyState title="No categories" /> : (
-            <div className="-mx-5 -my-5 overflow-x-auto">
+            <div className="-mx-5 -my-5 relative overflow-x-auto">
               <table className="table-base">
                 <thead>
                   <tr><th>Category</th><th className="text-right">Budget</th><th className="text-right">Actual</th><th>Status</th></tr>

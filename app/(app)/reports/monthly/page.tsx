@@ -65,7 +65,7 @@ async function Report({ searchParams }: { searchParams: PageProps<"/reports/mont
       </div>
 
       <Card className="mt-6" title="Budget vs. actual by category" description={`Planned income ${m(s.plannedIncome)}`}>
-        <div className="-mx-5 -my-5 overflow-x-auto">
+        <div className="-mx-5 -my-5 relative overflow-x-auto">
           <table className="table-base">
             <thead>
               <tr>
@@ -159,7 +159,7 @@ async function Report({ searchParams }: { searchParams: PageProps<"/reports/mont
 
       <Card className="mt-6" title="All records" description={monthLabel(period)}>
         {transactions.length === 0 ? <EmptyState title="No records this month" /> : (
-          <div className="-mx-5 -my-5 overflow-x-auto">
+          <div className="-mx-5 -my-5 relative overflow-x-auto">
             <table className="table-base">
               <thead>
                 <tr><th>Date</th><th>Category</th><th>Reason / description</th><th className="text-right">Income</th><th className="text-right">Expense</th></tr>

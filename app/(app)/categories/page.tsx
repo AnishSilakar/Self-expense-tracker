@@ -70,7 +70,7 @@ function Table({ title, rows, currency, income, footer }: { title: string; rows:
   return (
     <section className="card overflow-hidden">
       <h2 className="border-b border-slate-100 px-5 py-4 text-sm font-semibold">{title}</h2>
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="table-base">
           <thead>
             <tr>

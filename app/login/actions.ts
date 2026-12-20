@@ -35,20 +35,26 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
     return { error: "Too many failed attempts. Try again in 15 minutes.", email };
   }
 
-  if ((await getUsers()).length === 0) {
-    return { error: "No account exists yet. Set ADMIN_EMAIL and ADMIN_PASSWORD in the environment.", email };
-  }
+  try {
+    if ((await getUsers()).length === 0) {
+      return { error: "No account exists yet. Set ADMIN_EMAIL and ADMIN_PASSWORD in the environment, then redeploy.", email };
+    }
 
-  const user = await findUserByEmail(parsed.data.email);
-  // Always run one hash comparison so response time doesn't reveal whether the email exists.
-  const valid = await verifyPassword(parsed.data.password, user?.passwordHash ?? (await getDummyHash()));
-  if (!user || !valid) {
-    recordFailure(key);
-    return { error: "Incorrect email or password.", email };
-  }
+    const user = await findUserByEmail(parsed.data.email);
+    // Always run one hash comparison so response time doesn't reveal whether the email exists.
+    const valid = await verifyPassword(parsed.data.password, user?.passwordHash ?? (await getDummyHash()));
+    if (!user || !valid) {
+      recordFailure(key);
+      return { error: "Incorrect email or password.", email };
+    }
 
-  clearFailures(key);
-  await createSession(user);
+    clearFailures(key);
+    await createSession(user);
+  } catch (error) {
+    console.error("[login] failed:", error);
+    const message = error instanceof Error ? error.message : "Unknown error";
+    return { error: `Sign-in failed because of a server configuration problem: ${message.slice(0, 200)}`, email };
+  }
   redirect(safeNext(parsed.data.next));
 }
 

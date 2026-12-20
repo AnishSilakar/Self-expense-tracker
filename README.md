@@ -1,6 +1,6 @@
 # Monthly Expense Tracker
 
-A personal finance app built with Next.js 16 (App Router), TypeScript and Tailwind CSS. It tracks monthly income, expenses and savings against a percentage-based budget, produces monthly and yearly reports, and emails an alert when a month's balance goes negative. All data is stored as JSON files: in a **private Vercel Blob store** in production, or in `./data` during local development.
+A personal finance app built with Next.js 16 (App Router), TypeScript and Tailwind CSS. It tracks monthly income, expenses and savings against a percentage-based budget, produces monthly and yearly reports, and emails an alert (Gmail SMTP, or Resend) when a month's balance goes negative. All data is stored as JSON files: in a **private Vercel Blob store** in production, or in `./data` during local development.
 
 ## Features
 
@@ -9,7 +9,7 @@ A personal finance app built with Next.js 16 (App Router), TypeScript and Tailwi
 - **Records**: create, list, filter, edit and delete income and expense records. Each record has an amount, type, category, reason, date, and the year and month derived from the date. Editing a record's date into another month moves it to that month's file.
 - **Dashboard**: income, expenses, savings and remaining balance; budget vs. actual per category; daily spending chart; the year's month-by-month chart and table; recent records. If a month has no income recorded yet, a one-click "Record salary" button adds it.
 - **Reports**: a monthly report (category breakdown, income sources, daily activity, every record, comparison with last month) and a yearly report (month-wise summary, category totals). Both can be exported to CSV or printed.
-- **Negative balance alert**: when a month's balance (income − expenses − savings) first drops below zero, the app sends one email through Resend, by default to `anishsilakar5@gmail.com`. It sends again only if the balance recovers and then goes negative again. You can change the recipient, turn alerts off, or send a test email in Settings.
+- **Negative balance alert**: when a month's balance (income − expenses − savings) first drops below zero, the app sends one email over SMTP (Gmail) or Resend, by default to `anishsilakar5@gmail.com`. It sends again only if the balance recovers and then goes negative again. You can change the recipient, turn alerts off, or send a test email in Settings.
 
 ## Data layout
 
@@ -52,12 +52,14 @@ node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
    |---|---|
    | `SESSION_SECRET` | random string, at least 32 characters |
    | `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` | initial account (password at least 8 characters) |
-   | `RESEND_API_KEY` | from resend.com |
-   | `ALERT_EMAIL_FROM` | a sender on a domain you verified in Resend, e.g. `Expense Tracker <alerts@yourdomain.com>` |
+   | `SMTP_HOST` / `SMTP_PORT` | `smtp.gmail.com` / `465` |
+   | `SMTP_USER` | the Gmail address that sends alerts |
+   | `SMTP_PASS` | a Google **App Password** for that account (not the normal password) |
+   | `EMAIL_FROM` | e.g. `Expense Tracker <your-address@gmail.com>` |
    | `ALERT_EMAIL_TO` | `anishsilakar5@gmail.com` (default recipient on first run) |
    | `APP_URL` | your deployment URL, used for links in alert emails |
 
-4. Deploy, sign in, then open **Profile & Settings → Send test email** to confirm that alerts are delivered.
+4. Deploy, sign in, then open **Profile & Settings → Email delivery**: use **Check SMTP login** and **Send test email** to confirm that alerts are delivered.
 
 On Vercel the app refuses to start writing data if no Blob store is connected. Vercel's filesystem is ephemeral, so it never falls back to local files there.
 

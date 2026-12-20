@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { sendTestAlert } from "@/lib/alerts";
+import { verifyEmailConnection } from "@/lib/email";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { createSession, requireUser } from "@/lib/auth/session";
 import { updateSettings } from "@/lib/repo/settings";
@@ -71,10 +72,18 @@ export async function updateAlertsAction(_prev: FormState, formData: FormData): 
   return { ok: "Alert settings saved." };
 }
 
-export async function sendTestAlertAction(): Promise<FormState> {
+export async function sendTestEmailAction(_prev: FormState, formData: FormData): Promise<FormState> {
   await requireUser();
-  const result = await sendTestAlert();
+  const to = z.string().trim().toLowerCase().email("Enter a valid email to send the test to.").safeParse(formData.get("testTo"));
+  if (!to.success) return { error: to.error.issues[0].message };
+  const result = await sendTestAlert(to.data);
   return result.ok ? { ok: result.message } : { error: result.message };
+}
+
+export async function verifyEmailAction(): Promise<FormState> {
+  await requireUser();
+  const result = await verifyEmailConnection();
+  return result.ok ? { ok: "SMTP login succeeded. The server accepted the credentials." } : { error: result.error };
 }
 
 const prefsSchema = z.object({

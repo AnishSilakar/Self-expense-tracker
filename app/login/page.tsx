@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { getCurrentUser } from "@/lib/auth/session";
+import { getConfigProblems } from "@/lib/config-check";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -28,6 +29,18 @@ export default function LoginPage(props: PageProps<"/login">) {
 }
 
 async function LoginGate({ searchParams }: { searchParams: PageProps<"/login">["searchParams"] }) {
+  const problems = await getConfigProblems();
+  if (problems.length > 0) {
+    return (
+      <div className="space-y-3" role="alert">
+        <p className="text-sm font-semibold text-red-800">The app isn&apos;t configured correctly</p>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm text-slate-700">
+          {problems.map((p) => <li key={p}>{p}</li>)}
+        </ul>
+        <p className="text-xs text-slate-500">Fix these in Vercel → Project → Settings, then redeploy.</p>
+      </div>
+    );
+  }
   if (await getCurrentUser()) redirect("/dashboard");
   const { next } = await searchParams;
   return <LoginForm next={typeof next === "string" ? next : undefined} />;

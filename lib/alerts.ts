@@ -88,15 +88,21 @@ function buildAlertEmail(
   return { to, subject: `Negative balance alert: ${label} (${m(s.balance)})`, html, text };
 }
 
-export async function sendTestAlert(): Promise<{ ok: boolean; message: string }> {
+export async function sendTestAlert(to?: string): Promise<{ ok: boolean; message: string }> {
   const settings = await getSettings();
+  const recipient = to || settings.alerts.recipient;
+  const sentAt = new Date().toLocaleString("en-GB", { timeZone: settings.timezone });
   const result = await sendEmail({
-    to: settings.alerts.recipient,
-    subject: "Expense Tracker: test alert",
-    text: "This is a test email. Negative balance alerts will be sent to this address.",
-    html: "<p>This is a test email. Negative balance alerts will be sent to this address.</p>",
+    to: recipient,
+    subject: "Expense Tracker: test email",
+    text: `This is a test email from Expense Tracker, sent ${sentAt}.\n\nEmail delivery is working. Negative balance alerts are sent to ${settings.alerts.recipient}.`,
+    html: `<div style="font-family:Arial,Helvetica,sans-serif;color:#191919">
+      <h2 style="margin:0 0 8px">Email delivery is working ✓</h2>
+      <p style="margin:0 0 8px">This is a test email from Expense Tracker, sent ${escapeHtml(sentAt)}.</p>
+      <p style="margin:0;color:#666">Negative balance alerts are sent to <strong>${escapeHtml(settings.alerts.recipient)}</strong>.</p>
+    </div>`,
   });
   return result.ok
-    ? { ok: true, message: `Test email sent to ${settings.alerts.recipient}.` }
+    ? { ok: true, message: `Test email sent to ${recipient}. Check the inbox (and spam folder).` }
     : { ok: false, message: `Could not send: ${result.error}` };
 }

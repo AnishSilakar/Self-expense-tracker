@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Card, PageHeader, PageSkeleton } from "@/components/ui";
 import { requireUser } from "@/lib/auth/session";
+import { emailProviderLabel } from "@/lib/email";
 import { getSettings } from "@/lib/repo/settings";
 import { getStorage } from "@/lib/storage/driver";
-import { AlertsForm, PasswordForm, PreferencesForm, ProfileForm } from "./forms";
+import { AlertsForm, EmailTestForm, PasswordForm, PreferencesForm, ProfileForm } from "./forms";
 
 export const metadata: Metadata = { title: "Profile & Settings" };
 
@@ -33,7 +34,10 @@ async function Settings() {
         <PasswordForm />
       </Card>
       <Card title="Negative balance alerts">
-        <AlertsForm recipient={settings.alerts.recipient} enabled={settings.alerts.enabled} emailConfigured={!!process.env.RESEND_API_KEY} />
+        <AlertsForm recipient={settings.alerts.recipient} enabled={settings.alerts.enabled} />
+      </Card>
+      <Card title="Email delivery" description="Check that alert emails actually arrive.">
+        <EmailTestForm provider={emailProviderLabel()} defaultTo={settings.alerts.recipient} />
       </Card>
       <Card title="Preferences">
         <PreferencesForm currency={settings.currency} timezone={settings.timezone} />

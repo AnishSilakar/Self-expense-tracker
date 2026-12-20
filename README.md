@@ -45,7 +45,7 @@ node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ## Deploying to Vercel
 
 1. Push the repository to GitHub and import it in Vercel.
-2. In **Storage**, create a **Blob** store with **private** access and connect it to the project. This sets `BLOB_READ_WRITE_TOKEN`.
+2. In **Storage**, create a **Blob** store with **private** access and connect it to the project. This sets `BLOB_READ_WRITE_TOKEN`, or `BLOB_STORE_ID` (the app accepts either).
 3. Add these environment variables in **Settings → Environment Variables**:
 
    | Variable | Value |

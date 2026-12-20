@@ -50,7 +50,8 @@ class BlobDriver implements StorageDriver {
   readonly name = "blob" as const;
   constructor(
     private readonly prefix: string,
-    private readonly token: string,
+    /** Omitted when the store is connected via BLOB_STORE_ID: the SDK then uses Vercel's OIDC token. */
+    private readonly token?: string,
   ) {}
 
   private pathname(key: string) {
@@ -196,14 +197,19 @@ class FileSystemDriver implements StorageDriver {
 
 let driver: StorageDriver | undefined;
 
+/** Connecting a store sets a read-write token, or a store id used with OIDC. */
+export function hasBlobStore() {
+  return !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
+}
+
 export function getStorage(): StorageDriver {
   if (driver) return driver;
 
   const token = process.env.BLOB_READ_WRITE_TOKEN;
   const forced = process.env.STORAGE_DRIVER;
 
-  if (forced === "blob" || (forced !== "filesystem" && token)) {
-    if (!token) throw new Error("STORAGE_DRIVER=blob requires BLOB_READ_WRITE_TOKEN.");
+  if (forced === "blob" || (forced !== "filesystem" && hasBlobStore())) {
+    if (!hasBlobStore()) throw new Error("STORAGE_DRIVER=blob requires BLOB_READ_WRITE_TOKEN or BLOB_STORE_ID.");
     const prefix = (process.env.BLOB_PATH_PREFIX ?? "expense-tracker/data/").replace(/^\/+/, "");
     driver = new BlobDriver(prefix.endsWith("/") ? prefix : `${prefix}/`, token);
     return driver;
@@ -212,7 +218,7 @@ export function getStorage(): StorageDriver {
   if (process.env.VERCEL) {
     // Vercel's filesystem is read-only/ephemeral: refuse to silently lose data.
     throw new Error(
-      "Persistent storage is not configured. Connect a Vercel Blob store (private) so BLOB_READ_WRITE_TOKEN is set.",
+      "Persistent storage is not configured. Connect a private Vercel Blob store to this project.",
     );
   }
 

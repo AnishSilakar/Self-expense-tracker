@@ -1,5 +1,5 @@
 import "server-only";
-import { getStorage } from "./storage/driver";
+import { getStorage, hasBlobStore } from "./storage/driver";
 
 /**
  * Detects deployment misconfiguration so the login page can explain it instead of
@@ -12,9 +12,9 @@ export async function getConfigProblems(): Promise<string[]> {
   if (!secret) problems.push("SESSION_SECRET is not set.");
   else if (secret.length < 32) problems.push("SESSION_SECRET must be at least 32 characters long.");
 
-  if (process.env.VERCEL && !process.env.BLOB_READ_WRITE_TOKEN) {
+  if (process.env.VERCEL && !hasBlobStore()) {
     problems.push(
-      "No Vercel Blob store is connected (BLOB_READ_WRITE_TOKEN is missing). Create a Blob store with Private access, connect it to this project, then redeploy.",
+      "No Vercel Blob store is connected (BLOB_READ_WRITE_TOKEN and BLOB_STORE_ID are both missing). Create a Blob store with Private access, connect it to this project, then redeploy.",
     );
   } else {
     try {

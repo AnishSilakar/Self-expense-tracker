@@ -14,6 +14,17 @@ const NAV = [
   { href: "/settings", label: "Profile & Settings", icon: "M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" },
 ];
 
+/** Loan Management module: a separate section below the main navigation. */
+const LOAN_NAV: { href: string; label: string; icon: string; exact?: boolean }[] = [
+  { href: "/loans", label: "Loan Dashboard", icon: "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z", exact: true },
+  { href: "/loans/list", label: "Existing Loans", icon: "M3 10l9-6 9 6M5 10v9M19 10v9M9 10v9M15 10v9M3 21h18" },
+  { href: "/loans/new", label: "Add New Loan", icon: "M12 5v14M5 12h14" },
+  { href: "/loans/payments", label: "Monthly Payments", icon: "M3 6h18v12H3zM3 10h18M7 15h3" },
+  { href: "/loans/calculator", label: "EMI Calculator", icon: "M5 3h14v18H5zM8 7h8M8 11h2M12 11h2M16 11h0M8 15h2M12 15h2M8 18h2M12 18h4" },
+  { href: "/loans/schedule", label: "Amortization Schedule", icon: "M4 5h16M4 10h16M4 15h10M4 20h6" },
+  { href: "/loans/history", label: "Payment History", icon: "M12 8v4l3 2M3.05 11a9 9 0 11.5 4M3 4v5h5" },
+];
+
 function Icon({ d }: { d: string }) {
   return (
     <svg viewBox="0 0 24 24" className="h-4.5 w-4.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -80,25 +91,28 @@ function ActiveNav({ onNavigate }: { onNavigate: () => void }) {
 }
 
 function NavList({ active: pathname, onNavigate }: { active: string | null; onNavigate: () => void }) {
+  const link = (item: { href: string; label: string; icon: string; exact?: boolean }) => {
+    const active = !!pathname && (pathname === item.href || (!item.exact && pathname.startsWith(`${item.href}/`)));
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        onClick={onNavigate}
+        aria-current={active ? "page" : undefined}
+        className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
+          active ? "bg-emerald-50 text-emerald-800" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+        }`}
+      >
+        <Icon d={item.icon} />
+        {item.label}
+      </Link>
+    );
+  };
   return (
-    <nav className="flex flex-1 flex-col gap-0.5 px-3">
-      {NAV.map((item) => {
-        const active = !!pathname && (pathname === item.href || pathname.startsWith(`${item.href}/`));
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            onClick={onNavigate}
-            aria-current={active ? "page" : undefined}
-            className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
-              active ? "bg-emerald-50 text-emerald-800" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-            }`}
-          >
-            <Icon d={item.icon} />
-            {item.label}
-          </Link>
-        );
-      })}
+    <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-3 pb-3">
+      {NAV.map(link)}
+      <p className="mt-4 mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Loan Management</p>
+      {LOAN_NAV.map(link)}
     </nav>
   );
 }

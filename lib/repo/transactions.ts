@@ -230,6 +230,34 @@ export async function deleteTransaction(period: Period, id: string) {
   return updateYear(period.year, (file) => removeEntry(file, id) !== null);
 }
 
+/* ---------------- entries owned by other modules (loan payments) ---------------- */
+
+export type LinkedTransactionInput = TransactionInput & { id: string; source: NonNullable<Transaction["source"]> };
+
+/**
+ * Creates or replaces an entry with a fixed id, in one atomic write of its year
+ * file. Because the id is fixed, repeating the call can never create a
+ * duplicate. If the entry moved to another year, it is removed from the old one.
+ */
+export async function upsertLinkedTransaction(input: LinkedTransactionInput, previousDate?: string | null) {
+  const { year, month } = periodFromDate(input.date);
+  await migrateLegacyYear(year);
+  const now = new Date().toISOString();
+  await updateYear(year, (file) => {
+    const existing = removeEntry(file, input.id);
+    addEntry(file, { ...input, year, month, createdAt: existing?.createdAt ?? now, updatedAt: now });
+  });
+  const previousYear = previousDate ? periodFromDate(previousDate).year : null;
+  if (previousYear && previousYear !== year) await removeLinkedTransaction(input.id, previousDate!);
+}
+
+/** Removes an entry by id from the year of `date`. Returns whether it existed. */
+export async function removeLinkedTransaction(id: string, date: string) {
+  const { year } = periodFromDate(date);
+  await migrateLegacyYear(year);
+  return updateYear(year, (file) => removeEntry(file, id) !== null);
+}
+
 export async function setNegativeBalanceAlert(
   period: Period,
   decide: (current: MonthBucket["negativeBalanceAlert"]) => MonthBucket["negativeBalanceAlert"],

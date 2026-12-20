@@ -83,6 +83,8 @@ export const transactionSchema = z.object({
   date: z.string().regex(ISO_DATE),
   year: z.number().int().min(2000).max(2100),
   month: z.number().int().min(1).max(12),
+  /** Set when another module created this entry (e.g. a loan payment). Optional, so existing data is unaffected. */
+  source: z.object({ kind: z.literal("loan-payment"), loanId: z.string(), paymentId: z.string() }).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

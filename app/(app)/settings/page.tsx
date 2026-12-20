@@ -48,8 +48,8 @@ async function Settings() {
           <strong>{storage === "blob" ? "Vercel Blob (private store)" : "the local data/ folder (development)"}</strong>:{" "}
           <code className="rounded bg-slate-100 px-1 text-xs">users.json</code>,{" "}
           <code className="rounded bg-slate-100 px-1 text-xs">settings.json</code>,{" "}
-          <code className="rounded bg-slate-100 px-1 text-xs">categories.json</code> and one file per month under{" "}
-          <code className="rounded bg-slate-100 px-1 text-xs">transactions/YYYY/MM.json</code>.
+          <code className="rounded bg-slate-100 px-1 text-xs">categories.json</code> and one file per year,{" "}
+          <code className="rounded bg-slate-100 px-1 text-xs">transactions/YYYY.json</code>, grouped by month and then by day.
         </p>
       </Card>
     </div>

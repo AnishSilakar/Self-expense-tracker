@@ -47,7 +47,7 @@ async function Report({ searchParams }: { searchParams: PageProps<"/reports/mont
     <>
       <PageHeader
         title={`Monthly report · ${monthLabel(period)}`}
-        description={`${s.transactionCount} records · generated from transactions/${period.year}/${String(period.month).padStart(2, "0")}.json`}
+        description={`${s.transactionCount} records · stored in transactions/${period.year}.json`}
         actions={
           <>
             <MonthNav period={period} basePath="/reports/monthly" />

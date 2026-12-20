@@ -3,9 +3,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
+  BlobNotFoundError,
   BlobPreconditionFailedError,
   del,
   get,
+  head,
   list,
   put,
 } from "@vercel/blob";
@@ -13,7 +15,7 @@ import {
 /**
  * A minimal key/value document store for JSON files.
  *
- * Keys are relative paths such as `settings.json` or `transactions/2026/01.json`.
+ * Keys are relative paths such as `settings.json` or `transactions/2026.json`.
  * Every read returns an opaque `etag`; passing it back to `write` makes the write
  * conditional, so two concurrent updates can never silently overwrite each other.
  */
@@ -60,15 +62,24 @@ class BlobDriver implements StorageDriver {
   }
 
   async read(key: string) {
+    const pathname = this.pathname(key);
+    // The version tag must come from the Blob API (head), not from the download's
+    // HTTP ETag header: the CDN serves compressed JSON with a weak/transformed ETag
+    // that never matches `ifMatch` on write, which made every save of an existing
+    // file fail. Read the tag FIRST, then the body: if the file changes in between,
+    // the tag is stale, the conditional write fails, and the update is retried.
+    let etag: string;
+    try {
+      etag = (await head(pathname, { token: this.token })).etag;
+    } catch (error) {
+      if (error instanceof BlobNotFoundError) return null;
+      throw error;
+    }
     // useCache: false bypasses the CDN so we always see the latest write.
-    const result = await get(this.pathname(key), {
-      access: "private",
-      useCache: false,
-      token: this.token,
-    });
+    const result = await get(pathname, { access: "private", useCache: false, token: this.token });
     if (!result || result.statusCode !== 200) return null;
     const body = await new Response(result.stream).text();
-    return { body, etag: result.blob.etag };
+    return { body, etag };
   }
 
   async write(key: string, body: string, etag: string | null) {
@@ -136,6 +147,22 @@ async function withFileLock<T>(file: string, fn: () => Promise<T>): Promise<T> {
 
 const hash = (body: string) => createHash("sha256").update(body).digest("hex");
 
+/**
+ * On Windows, reading a file while another request renames over it (or the
+ * reverse) fails briefly with EPERM/EBUSY/EACCES. Retry those for a moment.
+ */
+async function retryTransient<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt >= 5 || !(code === "EPERM" || code === "EBUSY" || code === "EACCES")) throw error;
+      await new Promise((r) => setTimeout(r, 25 * (attempt + 1)));
+    }
+  }
+}
+
 class FileSystemDriver implements StorageDriver {
   readonly name = "filesystem" as const;
   constructor(private readonly root: string) {}
@@ -147,7 +174,7 @@ class FileSystemDriver implements StorageDriver {
 
   async read(key: string) {
     try {
-      const body = await fs.readFile(this.file(key), "utf8");
+      const body = await retryTransient(() => fs.readFile(this.file(key), "utf8"));
       return { body, etag: hash(body) };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
@@ -164,7 +191,7 @@ class FileSystemDriver implements StorageDriver {
       // Write to a temp file and rename, so a crash never leaves half a JSON file.
       const tmp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
       await fs.writeFile(tmp, body, "utf8");
-      await fs.rename(tmp, file);
+      await retryTransient(() => fs.rename(tmp, file));
     });
   }
 
@@ -189,7 +216,13 @@ class FileSystemDriver implements StorageDriver {
   }
 
   async remove(key: string) {
-    await fs.rm(this.file(key), { force: true });
+    const file = this.file(key);
+    await fs.rm(file, { force: true });
+    // Tidy up a folder left empty (e.g. transactions/2025/ after migration).
+    const dir = path.dirname(file);
+    if (dir !== this.root && (await fs.readdir(dir).catch(() => ["keep"])).length === 0) {
+      await fs.rmdir(dir).catch(() => undefined);
+    }
   }
 }
 

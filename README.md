@@ -6,7 +6,7 @@ A personal finance app built with Next.js 16 (App Router), TypeScript and Tailwi
 
 - **Authentication**: email + password sign-in. Passwords are hashed with scrypt, and sessions are HMAC-signed, httpOnly cookies that last 7 days. `proxy.ts` redirects signed-out visitors, and every page, Server Action and API route re-verifies the session against `users.json`. Changing your password signs out every other device. Failed logins are throttled.
 - **Budget**: NPR 80,000 default monthly income, with optional per-month overrides. The default allocation is Daily Expenses 55%, Clothes & Entertainment 5%, Loan & Interest 10%, Travel & Festival Savings 15% and Future Savings/Investment 15%. Income, overrides, categories and percentages all have full create, read, update and delete (CRUD). Total allocation can't exceed 100%.
-- **Records**: create, list, filter, edit and delete income and expense records. Each record has an amount, type, category, reason, date, and the year and month derived from the date. Editing a record's date into another month moves it to that month's file.
+- **Records**: create, list, filter, edit and delete income and expense records. Each record has an amount, type, category, reason, date, and the year and month derived from the date. Changing a record's date moves it to the right month and day (or to another year's file).
 - **Dashboard**: income, expenses, savings and remaining balance; budget vs. actual per category; daily spending chart; the year's month-by-month chart and table; recent records. If a month has no income recorded yet, a one-click "Record salary" button adds it.
 - **Reports**: a monthly report (category breakdown, income sources, daily activity, every record, comparison with last month) and a yearly report (month-wise summary, category totals). Both can be exported to CSV or printed.
 - **Negative balance alert**: when a month's balance (income − expenses − savings) first drops below zero, the app sends one email over SMTP (Gmail) or Resend, by default to `anishsilakar5@gmail.com`. It sends again only if the balance recovers and then goes negative again. You can change the recipient, turn alerts off, or send a test email in Settings.
@@ -18,11 +18,30 @@ users.json
 settings.json            # currency, timezone, default income, per-month income, alert settings
 categories.json          # name, type, percentage, savings flag, colour
 transactions/
-  2026/
-    12.json              # income + expense records for December 2026
-  2027/
-    01.json
+  2026.json              # every 2026 record, grouped month → day → entries
+  2027.json
 ```
+
+Inside a year file, each month holds its days and each day holds any number of entries:
+
+```json
+{
+  "version": 2,
+  "year": 2026,
+  "months": {
+    "12": {
+      "days": {
+        "01": [{ "type": "income", "amount": 80000, "categoryId": "salary", "date": "2026-12-01", "...": "..." }],
+        "05": [{ "type": "expense", "amount": 1200, "...": "..." }, { "type": "expense", "amount": 350, "...": "..." }]
+      },
+      "negativeBalanceAlert": null
+    }
+  },
+  "updatedAt": "2026-12-20T10:00:00.000Z"
+}
+```
+
+Files from the older one-file-per-month layout (`transactions/YYYY/MM.json`) are merged into the year file automatically the first time that year is read, and then removed.
 
 Every write is validated with zod before it is saved. Writes are read-modify-write with optimistic concurrency: on Blob, `ifMatch` ETags; locally, content hashes plus atomic temp-file renames. A concurrent update is retried and is never silently overwritten.
 

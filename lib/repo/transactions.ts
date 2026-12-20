@@ -3,47 +3,168 @@ import { randomUUID } from "node:crypto";
 import { cache } from "react";
 import { getStorage } from "../storage/driver";
 import { readJson, updateJson } from "../storage/json-store";
-import { monthFileSchema, type MonthFile, type Transaction } from "../schemas";
+import {
+  monthFileSchema,
+  yearFileSchema,
+  type MonthBucket,
+  type Transaction,
+  type YearFile,
+} from "../schemas";
 import { pad2, periodFromDate, type Period } from "../period";
 
-export const monthFileKey = ({ year, month }: Period) => `transactions/${year}/${pad2(month)}.json`;
+/**
+ * Storage layout: one file per year, grouped year → month → day, each day
+ * holding any number of entries:
+ *
+ *   transactions/2026.json
+ *   { "version": 2, "year": 2026,
+ *     "months": { "12": { "days": { "01": [ ... ], "05": [ ..., ... ] },
+ *                         "negativeBalanceAlert": null } } }
+ */
+export const yearFileKey = (year: number) => `transactions/${year}.json`;
+const LEGACY_MONTH_KEY = /^transactions\/(\d{4})\/(\d{2})\.json$/;
+const YEAR_KEY = /^transactions\/(\d{4})\.json$/;
 
-const emptyMonth = ({ year, month }: Period) => (): MonthFile => ({
-  version: 1,
+const emptyYear = (year: number) => (): YearFile => ({
+  version: 2,
   year,
-  month,
-  transactions: [],
-  negativeBalanceAlert: null,
+  months: {},
   updatedAt: new Date().toISOString(),
 });
 
+const emptyBucket = (): MonthBucket => ({ days: {}, negativeBalanceAlert: null });
+
+/** Newest first; same-day entries by creation time. */
 const sortTx = (list: Transaction[]) =>
   list.sort((a, b) => (a.date === b.date ? b.createdAt.localeCompare(a.createdAt) : b.date.localeCompare(a.date)));
 
-export const getMonthTransactions = cache(async (year: number, month: number): Promise<Transaction[]> => {
-  const file = await readJson(monthFileKey({ year, month }), monthFileSchema);
-  return file ? sortTx(file.transactions) : [];
-});
+const flattenMonth = (bucket: MonthBucket | undefined) =>
+  bucket ? sortTx(Object.values(bucket.days).flat()) : [];
 
-export async function getMonthFile(period: Period) {
-  return readJson(monthFileKey(period), monthFileSchema);
+/* ---------------- mutations on an in-memory year file ---------------- */
+
+function bucketFor(file: YearFile, month: number) {
+  return (file.months[pad2(month)] ??= emptyBucket());
 }
 
-/** Every month that has a data file, newest first. */
+function addEntry(file: YearFile, tx: Transaction) {
+  const day = tx.date.slice(8, 10);
+  const days = bucketFor(file, tx.month).days;
+  (days[day] ??= []).push(tx);
+  days[day].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/** Removes an entry wherever it is in the year; returns it, or null. */
+function removeEntry(file: YearFile, id: string): Transaction | null {
+  for (const bucket of Object.values(file.months)) {
+    for (const [day, entries] of Object.entries(bucket.days)) {
+      const index = entries.findIndex((t) => t.id === id);
+      if (index === -1) continue;
+      const [removed] = entries.splice(index, 1);
+      if (entries.length === 0) delete bucket.days[day];
+      return removed;
+    }
+  }
+  return null;
+}
+
+function touch(file: YearFile): YearFile {
+  // Keep keys in calendar order so the file is easy to read.
+  const months = Object.fromEntries(
+    Object.entries(file.months)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([mm, b]) => [mm, { ...b, days: Object.fromEntries(Object.entries(b.days).sort(([x], [y]) => x.localeCompare(y))) }]),
+  );
+  return { ...file, months, updatedAt: new Date().toISOString() };
+}
+
+function updateYear<R>(year: number, mutate: (file: YearFile) => R) {
+  return updateJson(yearFileKey(year), yearFileSchema, emptyYear(year), (file) => {
+    const result = mutate(file);
+    return { next: touch(file), result };
+  });
+}
+
+/* ---------------- migration from the old monthly files ---------------- */
+
+const migrated = new Set<number>();
+
+/**
+ * Moves any legacy transactions/YYYY/MM.json files for a year into
+ * transactions/YYYY.json, then deletes them. Runs at most once per year per
+ * server instance; safe to repeat (entries are de-duplicated by id).
+ */
+async function migrateLegacyYear(year: number) {
+  if (migrated.has(year)) return;
+  const storage = getStorage();
+  const legacyKeys = (await storage.list(`transactions/${year}/`)).filter((k) => LEGACY_MONTH_KEY.test(k));
+  if (legacyKeys.length) {
+    const legacy = await Promise.all(legacyKeys.map((k) => readJson(k, monthFileSchema)));
+    await updateYear(year, (file) => {
+      const known = new Set(Object.values(file.months).flatMap((b) => Object.values(b.days).flat().map((t) => t.id)));
+      for (const month of legacy) {
+        if (!month) continue;
+        const bucket = bucketFor(file, month.month);
+        bucket.negativeBalanceAlert ??= month.negativeBalanceAlert;
+        for (const tx of month.transactions) {
+          if (!known.has(tx.id)) addEntry(file, tx);
+        }
+      }
+    });
+    await Promise.all(legacyKeys.map((k) => storage.remove(k)));
+  }
+  migrated.add(year);
+}
+
+/* ---------------- reads ---------------- */
+
+const readYear = cache(async (year: number): Promise<YearFile | null> => {
+  await migrateLegacyYear(year);
+  return readJson(yearFileKey(year), yearFileSchema);
+});
+
+export const getMonthTransactions = cache(async (year: number, month: number): Promise<Transaction[]> => {
+  const file = await readYear(year);
+  return flattenMonth(file?.months[pad2(month)]);
+});
+
+/** Uncached read of a month (used after a write, e.g. by the alert check). */
+export async function getMonthFile(period: Period) {
+  await migrateLegacyYear(period.year);
+  const file = await readJson(yearFileKey(period.year), yearFileSchema);
+  const bucket = file?.months[pad2(period.month)];
+  if (!bucket) return null;
+  return { transactions: flattenMonth(bucket), negativeBalanceAlert: bucket.negativeBalanceAlert };
+}
+
+/** Every month that has at least one entry, newest first. */
 export const listMonths = cache(async (): Promise<Period[]> => {
   const keys = await getStorage().list("transactions/");
-  return keys
-    .map((key) => key.match(/^transactions\/(\d{4})\/(\d{2})\.json$/))
-    .filter((m): m is RegExpMatchArray => !!m)
-    .map((m) => ({ year: Number(m[1]), month: Number(m[2]) }))
+  const years = new Set<number>();
+  for (const key of keys) {
+    const m = key.match(YEAR_KEY) ?? key.match(LEGACY_MONTH_KEY);
+    if (m) years.add(Number(m[1]));
+  }
+  const files = await Promise.all([...years].map((y) => readYear(y)));
+  return files
+    .flatMap((file) =>
+      file
+        ? Object.entries(file.months)
+            .filter(([, b]) => Object.values(b.days).some((d) => d.length > 0))
+            .map(([mm]) => ({ year: file.year, month: Number(mm) }))
+        : [],
+    )
     .sort((a, b) => b.year - a.year || b.month - a.month);
 });
 
+/** month number → that month's entries, for every month with entries. */
 export const getYearTransactions = cache(async (year: number) => {
-  const months = (await listMonths()).filter((p) => p.year === year);
-  const files = await Promise.all(months.map((p) => getMonthTransactions(p.year, p.month)));
+  const file = await readYear(year);
   const byMonth = new Map<number, Transaction[]>();
-  months.forEach((p, i) => byMonth.set(p.month, files[i]));
+  for (const [mm, bucket] of Object.entries(file?.months ?? {})) {
+    const list = flattenMonth(bucket);
+    if (list.length) byMonth.set(Number(mm), list);
+  }
   return byMonth;
 });
 
@@ -51,6 +172,8 @@ export async function findTransaction(period: Period, id: string) {
   const list = await getMonthTransactions(period.year, period.month);
   return list.find((t) => t.id === id) ?? null;
 }
+
+/* ---------------- writes ---------------- */
 
 export type TransactionInput = Pick<Transaction, "type" | "amount" | "categoryId" | "categoryName" | "description" | "date">;
 
@@ -67,60 +190,55 @@ function build(input: TransactionInput, base?: Transaction): Transaction {
   };
 }
 
-function touch(file: MonthFile): MonthFile {
-  return { ...file, transactions: sortTx(file.transactions), updatedAt: new Date().toISOString() };
-}
-
 export async function createTransaction(input: TransactionInput) {
   const tx = build(input);
-  await updateJson(monthFileKey(tx), monthFileSchema, emptyMonth(tx), (file) => {
-    file.transactions.push(tx);
-    return { next: touch(file), result: null };
-  });
+  await migrateLegacyYear(tx.year);
+  await updateYear(tx.year, (file) => addEntry(file, tx));
   return tx;
 }
 
 /**
- * Updates a record. If the date moves it to another month, the record is written
- * to the new month's file first and only then removed from the old one, so a
- * failure part-way can never lose it.
+ * Updates an entry. Moving it to another month or day of the same year is one
+ * atomic write. Moving it to another year writes the new year's file first and
+ * only then removes it from the old one, so a failure part-way never loses it.
  */
 export async function updateTransaction(original: Period, id: string, input: TransactionInput) {
+  await migrateLegacyYear(original.year);
   const existing = await findTransaction(original, id);
   if (!existing) throw new Error("Transaction not found. It may have been deleted.");
   const tx = build(input, existing);
   const moved = tx.year !== original.year || tx.month !== original.month;
 
-  await updateJson(monthFileKey(tx), monthFileSchema, emptyMonth(tx), (file) => {
-    const index = file.transactions.findIndex((t) => t.id === id);
-    if (index === -1) {
-      if (!moved) throw new Error("Transaction not found. It may have been deleted.");
-      file.transactions.push(tx);
-    } else {
-      file.transactions[index] = tx;
-    }
-    return { next: touch(file), result: null };
-  });
-
-  if (moved) await deleteTransaction(original, id);
+  if (tx.year === original.year) {
+    await updateYear(tx.year, (file) => {
+      if (!removeEntry(file, id)) throw new Error("Transaction not found. It may have been deleted.");
+      addEntry(file, tx);
+    });
+  } else {
+    await migrateLegacyYear(tx.year);
+    await updateYear(tx.year, (file) => {
+      removeEntry(file, id); // idempotent if a previous attempt got this far
+      addEntry(file, tx);
+    });
+    await deleteTransaction(original, id);
+  }
   return { tx, moved };
 }
 
 export async function deleteTransaction(period: Period, id: string) {
-  return updateJson(monthFileKey(period), monthFileSchema, emptyMonth(period), (file) => {
-    const before = file.transactions.length;
-    file.transactions = file.transactions.filter((t) => t.id !== id);
-    return { next: touch(file), result: before !== file.transactions.length };
-  });
+  await migrateLegacyYear(period.year);
+  return updateYear(period.year, (file) => removeEntry(file, id) !== null);
 }
 
 export async function setNegativeBalanceAlert(
   period: Period,
-  decide: (current: MonthFile["negativeBalanceAlert"], file: MonthFile) => MonthFile["negativeBalanceAlert"],
+  decide: (current: MonthBucket["negativeBalanceAlert"]) => MonthBucket["negativeBalanceAlert"],
 ) {
-  return updateJson(monthFileKey(period), monthFileSchema, emptyMonth(period), (file) => {
-    const previous = file.negativeBalanceAlert;
-    const nextValue = decide(previous, file);
-    return { next: { ...file, negativeBalanceAlert: nextValue }, result: { previous, next: nextValue } };
+  await migrateLegacyYear(period.year);
+  return updateYear(period.year, (file) => {
+    const bucket = bucketFor(file, period.month);
+    const previous = bucket.negativeBalanceAlert;
+    bucket.negativeBalanceAlert = decide(previous);
+    return { previous, next: bucket.negativeBalanceAlert };
   });
 }

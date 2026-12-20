@@ -13,8 +13,12 @@ export async function getConfigProblems(): Promise<string[]> {
   else if (secret.length < 32) problems.push("SESSION_SECRET must be at least 32 characters long.");
 
   if (process.env.VERCEL && !hasBlobStore()) {
+    // Variable names only (never values), to show what this deployment can see.
+    const related = Object.keys(process.env).filter((k) => /BLOB|STORE|READ_WRITE/i.test(k)).sort();
     problems.push(
-      "No Vercel Blob store is connected (BLOB_READ_WRITE_TOKEN and BLOB_STORE_ID are both missing). Create a Blob store with Private access, connect it to this project, then redeploy.",
+      `No Vercel Blob store is connected: no Blob read-write token or BLOB_STORE_ID is visible to this deployment ` +
+        `(environment: ${process.env.VERCEL_ENV ?? "unknown"}; Blob-related variables found: ${related.length ? related.join(", ") : "none"}). ` +
+        `Create a Blob store with Private access, connect it to this project for the ${process.env.VERCEL_ENV ?? "production"} environment, then redeploy.`,
     );
   } else {
     try {

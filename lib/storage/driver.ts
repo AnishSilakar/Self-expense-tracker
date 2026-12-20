@@ -197,15 +197,28 @@ class FileSystemDriver implements StorageDriver {
 
 let driver: StorageDriver | undefined;
 
+/**
+ * The store's read-write token. Vercel names it BLOB_READ_WRITE_TOKEN by default,
+ * but a custom prefix chosen when connecting the store renames it
+ * (e.g. STORAGE_READ_WRITE_TOKEN), so also accept any variable whose value is a
+ * Blob read-write token.
+ */
+export function findBlobToken(): string | undefined {
+  if (process.env.BLOB_READ_WRITE_TOKEN) return process.env.BLOB_READ_WRITE_TOKEN;
+  return Object.entries(process.env).find(
+    ([key, value]) => key.endsWith("_READ_WRITE_TOKEN") && value?.startsWith("vercel_blob_rw_"),
+  )?.[1];
+}
+
 /** Connecting a store sets a read-write token, or a store id used with OIDC. */
 export function hasBlobStore() {
-  return !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
+  return !!(findBlobToken() || process.env.BLOB_STORE_ID);
 }
 
 export function getStorage(): StorageDriver {
   if (driver) return driver;
 
-  const token = process.env.BLOB_READ_WRITE_TOKEN;
+  const token = findBlobToken();
   const forced = process.env.STORAGE_DRIVER;
 
   if (forced === "blob" || (forced !== "filesystem" && hasBlobStore())) {

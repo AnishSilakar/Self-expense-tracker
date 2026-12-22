@@ -53,6 +53,7 @@ export async function changePasswordAction(_prev: FormState, formData: FormData)
   const updated = await updateUser(user.id, {
     passwordHash: await hashPassword(parsed.data.next),
     sessionVersion: user.sessionVersion + 1, // signs out every other device
+    mustChangePassword: false,
   });
   await createSession(updated); // keep this device signed in
   return { ok: "Password changed. Other devices have been signed out." };

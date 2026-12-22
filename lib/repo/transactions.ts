@@ -11,17 +11,20 @@ import {
   type YearFile,
 } from "../schemas";
 import { pad2, periodFromDate, type Period } from "../period";
+import { dataScope } from "../storage/scope";
 
 /**
  * Storage layout: one file per year, grouped year → month → day, each day
  * holding any number of entries:
  *
- *   transactions/2026.json
+ *   users/<userId>/transactions/2026.json
  *   { "version": 2, "year": 2026,
  *     "months": { "12": { "days": { "01": [ ... ], "05": [ ..., ... ] },
  *                         "negativeBalanceAlert": null } } }
  */
-export const yearFileKey = (year: number) => `transactions/${year}.json`;
+/** Path inside the signed-in user's data folder. */
+const yearFileKey = (year: number) => `transactions/${year}.json`;
+const scoped = async (path: string) => (await dataScope()).key(path);
 const LEGACY_MONTH_KEY = /^transactions\/(\d{4})\/(\d{2})\.json$/;
 const YEAR_KEY = /^transactions\/(\d{4})\.json$/;
 
@@ -78,8 +81,8 @@ function touch(file: YearFile): YearFile {
   return { ...file, months, updatedAt: new Date().toISOString() };
 }
 
-function updateYear<R>(year: number, mutate: (file: YearFile) => R) {
-  return updateJson(yearFileKey(year), yearFileSchema, emptyYear(year), (file) => {
+async function updateYear<R>(year: number, mutate: (file: YearFile) => R) {
+  return updateJson(await scoped(yearFileKey(year)), yearFileSchema, emptyYear(year), (file) => {
     const result = mutate(file);
     return { next: touch(file), result };
   });
@@ -87,7 +90,8 @@ function updateYear<R>(year: number, mutate: (file: YearFile) => R) {
 
 /* ---------------- migration from the old monthly files ---------------- */
 
-const migrated = new Set<number>();
+/** "<user prefix><year>" already migrated on this server instance */
+const migrated = new Set<string>();
 
 /**
  * Moves any legacy transactions/YYYY/MM.json files for a year into
@@ -95,9 +99,11 @@ const migrated = new Set<number>();
  * server instance; safe to repeat (entries are de-duplicated by id).
  */
 async function migrateLegacyYear(year: number) {
-  if (migrated.has(year)) return;
+  const { prefix } = await dataScope();
+  const done = `${prefix}${year}`;
+  if (migrated.has(done)) return;
   const storage = getStorage();
-  const legacyKeys = (await storage.list(`transactions/${year}/`)).filter((k) => LEGACY_MONTH_KEY.test(k));
+  const legacyKeys = (await storage.list(`${prefix}transactions/${year}/`)).filter((k) => LEGACY_MONTH_KEY.test(k.slice(prefix.length)));
   if (legacyKeys.length) {
     const legacy = await Promise.all(legacyKeys.map((k) => readJson(k, monthFileSchema)));
     await updateYear(year, (file) => {
@@ -113,14 +119,14 @@ async function migrateLegacyYear(year: number) {
     });
     await Promise.all(legacyKeys.map((k) => storage.remove(k)));
   }
-  migrated.add(year);
+  migrated.add(done);
 }
 
 /* ---------------- reads ---------------- */
 
 const readYear = cache(async (year: number): Promise<YearFile | null> => {
   await migrateLegacyYear(year);
-  return readJson(yearFileKey(year), yearFileSchema);
+  return readJson(await scoped(yearFileKey(year)), yearFileSchema);
 });
 
 export const getMonthTransactions = cache(async (year: number, month: number): Promise<Transaction[]> => {
@@ -131,7 +137,7 @@ export const getMonthTransactions = cache(async (year: number, month: number): P
 /** Uncached read of a month (used after a write, e.g. by the alert check). */
 export async function getMonthFile(period: Period) {
   await migrateLegacyYear(period.year);
-  const file = await readJson(yearFileKey(period.year), yearFileSchema);
+  const file = await readJson(await scoped(yearFileKey(period.year)), yearFileSchema);
   const bucket = file?.months[pad2(period.month)];
   if (!bucket) return null;
   return { transactions: flattenMonth(bucket), negativeBalanceAlert: bucket.negativeBalanceAlert };
@@ -139,7 +145,8 @@ export async function getMonthFile(period: Period) {
 
 /** Every month that has at least one entry, newest first. */
 export const listMonths = cache(async (): Promise<Period[]> => {
-  const keys = await getStorage().list("transactions/");
+  const { prefix } = await dataScope();
+  const keys = (await getStorage().list(`${prefix}transactions/`)).map((k) => k.slice(prefix.length));
   const years = new Set<number>();
   for (const key of keys) {
     const m = key.match(YEAR_KEY) ?? key.match(LEGACY_MONTH_KEY);

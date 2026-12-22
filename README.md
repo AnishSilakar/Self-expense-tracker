@@ -5,6 +5,7 @@ A personal finance app built with Next.js 16 (App Router), TypeScript and Tailwi
 ## Features
 
 - **Authentication**: email + password sign-in. Passwords are hashed with scrypt, and sessions are HMAC-signed, httpOnly cookies that last 7 days. `proxy.ts` redirects signed-out visitors, and every page, Server Action and API route re-verifies the session against `users.json`. Changing your password signs out every other device. Failed logins are throttled.
+- **Multiple users**: every account has its own private income, expenses, categories, budget, alerts and loans. There is no public sign-up: an admin adds people on the **Users** page (Administration section of the sidebar) with a generated or chosen temporary password, which the user must replace after signing in. Admins can edit, disable, reset the password of, or delete an account (deleting removes all of its data). The account created from `ADMIN_EMAIL` is the first admin, and at least one active admin always remains.
 - **Budget**: NPR 80,000 default monthly income, with optional per-month overrides. The default allocation is Daily Expenses 55%, Clothes & Entertainment 5%, Loan & Interest 10%, Travel & Festival Savings 15% and Future Savings/Investment 15%. Income, overrides, categories and percentages all have full create, read, update and delete (CRUD). Total allocation can't exceed 100%.
 - **Records**: create, list, filter, edit and delete income and expense records. Each record has an amount, type, category, reason, date, and the year and month derived from the date. Changing a record's date moves it to the right month and day (or to another year's file).
 - **Dashboard**: income, expenses, savings and remaining balance; budget vs. actual per category; daily spending chart; the year's month-by-month chart and table; recent records. If a month has no income recorded yet, a one-click "Record salary" button adds it.
@@ -14,13 +15,18 @@ A personal finance app built with Next.js 16 (App Router), TypeScript and Tailwi
 ## Data layout
 
 ```
-users.json
-settings.json            # currency, timezone, default income, per-month income, alert settings
-categories.json          # name, type, percentage, savings flag, colour
-transactions/
-  2026.json              # every 2026 record, grouped month → day → entries
-  2027.json
+users.json                 # accounts (shared): name, email, password hash, role
+users/<userId>/            # one private folder per account
+  settings.json            # currency, timezone, default income, per-month income, alert settings
+  categories.json          # name, type, percentage, savings flag, colour
+  transactions/
+    2026.json              # every 2026 record, grouped month → day → entries
+    2027.json
+  loans/
+    loan_001.json          # one file per loan
 ```
+
+The folder is chosen from the signed-in session on the server, never from the request, so one user can't reach another's data. Data saved by the earlier single-user version (at the store's root) is moved into the original account's folder automatically on the first request after upgrading.
 
 Inside a year file, each month holds its days and each day holds any number of entries:
 

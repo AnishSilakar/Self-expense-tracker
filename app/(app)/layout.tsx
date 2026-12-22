@@ -1,5 +1,6 @@
+import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
-import { Sidebar } from "@/components/sidebar";
+import { Sidebar, SidebarLink } from "@/components/sidebar";
 import { getCurrentUser } from "@/lib/auth/session";
 import { logout } from "../login/actions";
 
@@ -7,6 +8,11 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen">
       <Sidebar
+        extra={
+          <Suspense fallback={null}>
+            <AdminNav />
+          </Suspense>
+        }
         footer={
           <Suspense fallback={<div className="skeleton h-12" />}>
             <UserMenu />
@@ -14,9 +20,36 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         }
       />
       <div className="lg:pl-64">
-        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+          <Suspense fallback={null}>
+            <TemporaryPasswordBanner />
+          </Suspense>
+          {children}
+        </main>
       </div>
     </div>
+  );
+}
+
+async function AdminNav() {
+  const user = await getCurrentUser();
+  if (user?.role !== "admin") return null;
+  return (
+    <>
+      <p className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Administration</p>
+      <SidebarLink href="/users" label="Users" icon="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM22 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8" />
+    </>
+  );
+}
+
+async function TemporaryPasswordBanner() {
+  const user = await getCurrentUser();
+  if (!user?.mustChangePassword) return null;
+  return (
+    <p role="status" className="alert-warning no-print mb-5">
+      ● You are signed in with a temporary password.{" "}
+      <Link href="/settings#password" className="font-medium underline">Choose your own password</Link> to secure your account.
+    </p>
   );
 }
 

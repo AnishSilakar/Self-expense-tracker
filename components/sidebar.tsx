@@ -33,14 +33,26 @@ function Icon({ d }: { d: string }) {
   );
 }
 
-export function Sidebar({ footer }: { footer: ReactNode }) {
+/**
+ * `extra` holds links that depend on the signed-in user (e.g. the admin-only
+ * Users page); it is rendered below the main navigation.
+ */
+export function Sidebar({ footer, extra }: { footer: ReactNode; extra?: ReactNode }) {
   const [open, setOpen] = useState(false);
 
   const close = () => setOpen(false);
   const nav = (
-    <Suspense fallback={<NavList active={null} onNavigate={close} />}>
-      <ActiveNav onNavigate={close} />
-    </Suspense>
+    <>
+      <Suspense fallback={<NavList active={null} onNavigate={close} />}>
+        <ActiveNav onNavigate={close} />
+      </Suspense>
+      {extra && (
+        // Close the mobile drawer when one of these links is followed.
+        <div className="px-3 pb-3" onClick={(e) => { if ((e.target as HTMLElement).closest("a")) close(); }}>
+          {extra}
+        </div>
+      )}
+    </>
   );
 
   const brand = (
@@ -88,6 +100,24 @@ export function Sidebar({ footer }: { footer: ReactNode }) {
 /** usePathname() is request-time data on dynamic routes, so it lives behind Suspense. */
 function ActiveNav({ onNavigate }: { onNavigate: () => void }) {
   return <NavList active={usePathname()} onNavigate={onNavigate} />;
+}
+
+/** A single sidebar link that highlights itself on its own pages. Render inside Suspense. */
+export function SidebarLink({ href, label, icon }: { href: string; label: string; icon: string }) {
+  const pathname = usePathname();
+  const active = pathname === href || pathname.startsWith(`${href}/`);
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
+        active ? "bg-emerald-50 text-emerald-800" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+      }`}
+    >
+      <Icon d={icon} />
+      {label}
+    </Link>
+  );
 }
 
 function NavList({ active: pathname, onNavigate }: { active: string | null; onNavigate: () => void }) {

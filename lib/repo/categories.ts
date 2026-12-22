@@ -4,15 +4,18 @@ import { cache } from "react";
 import { CATEGORY_COLORS, defaultCategories } from "../defaults";
 import { categoriesFileSchema, type Category } from "../schemas";
 import { createJsonIfMissing, readJson, updateJson } from "../storage/json-store";
+import { dataScope } from "../storage/scope";
 
-const KEY = "categories.json";
+/** users/<id>/categories.json */
+const categoriesKey = async () => (await dataScope()).key("categories.json");
 
 export const getCategories = cache(async (): Promise<Category[]> => {
-  const stored = await readJson(KEY, categoriesFileSchema);
+  const key = await categoriesKey();
+  const stored = await readJson(key, categoriesFileSchema);
   if (stored) return stored.categories;
   const seeded = defaultCategories(new Date().toISOString());
-  await createJsonIfMissing(KEY, categoriesFileSchema, seeded);
-  return ((await readJson(KEY, categoriesFileSchema)) ?? seeded).categories;
+  await createJsonIfMissing(key, categoriesFileSchema, seeded);
+  return ((await readJson(key, categoriesFileSchema)) ?? seeded).categories;
 });
 
 export type CategoryInput = Pick<Category, "name" | "type" | "percentage" | "isSavings" | "color">;
@@ -45,7 +48,7 @@ export function nextColor(categories: Category[]) {
 const fallback = () => defaultCategories(new Date().toISOString());
 
 export async function createCategory(input: CategoryInput) {
-  return updateJson(KEY, categoriesFileSchema, fallback, (file) => {
+  return updateJson(await categoriesKey(), categoriesFileSchema, fallback, (file) => {
     const data = normalize(input);
     assertUniqueName(file.categories, data.name, data.type);
     const now = new Date().toISOString();
@@ -57,7 +60,7 @@ export async function createCategory(input: CategoryInput) {
 }
 
 export async function updateCategory(id: string, input: CategoryInput) {
-  return updateJson(KEY, categoriesFileSchema, fallback, (file) => {
+  return updateJson(await categoriesKey(), categoriesFileSchema, fallback, (file) => {
     const index = file.categories.findIndex((c) => c.id === id);
     if (index === -1) throw new Error("Category not found.");
     const data = normalize(input);
@@ -69,7 +72,7 @@ export async function updateCategory(id: string, input: CategoryInput) {
 }
 
 export async function deleteCategory(id: string) {
-  return updateJson(KEY, categoriesFileSchema, fallback, (file) => {
+  return updateJson(await categoriesKey(), categoriesFileSchema, fallback, (file) => {
     const target = file.categories.find((c) => c.id === id);
     if (!target) throw new Error("Category not found.");
     if (file.categories.filter((c) => c.type === target.type).length <= 1) {
@@ -82,7 +85,7 @@ export async function deleteCategory(id: string) {
 
 /** Rebalance: set every expense category's percentage in one atomic write. */
 export async function setAllocations(percentages: Record<string, number>) {
-  return updateJson(KEY, categoriesFileSchema, fallback, (file) => {
+  return updateJson(await categoriesKey(), categoriesFileSchema, fallback, (file) => {
     const now = new Date().toISOString();
     file.categories = file.categories.map((c) =>
       c.type === "expense" && percentages[c.id] !== undefined

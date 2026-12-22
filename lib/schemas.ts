@@ -19,6 +19,12 @@ export const userSchema = z.object({
   passwordHash: z.string().min(1),
   /** Bumped on password change; invalidates every existing session. */
   sessionVersion: z.number().int().nonnegative(),
+  /** "admin" can manage users. Missing on files from the single-user version (see repo/users). */
+  role: z.enum(["admin", "user"]).optional(),
+  /** A disabled account cannot sign in. */
+  disabled: z.boolean().optional(),
+  /** Set when an admin creates the account or resets its password. */
+  mustChangePassword: z.boolean().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

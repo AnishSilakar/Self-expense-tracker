@@ -218,10 +218,11 @@ class FileSystemDriver implements StorageDriver {
   async remove(key: string) {
     const file = this.file(key);
     await fs.rm(file, { force: true });
-    // Tidy up a folder left empty (e.g. transactions/2025/ after migration).
-    const dir = path.dirname(file);
-    if (dir !== this.root && (await fs.readdir(dir).catch(() => ["keep"])).length === 0) {
+    // Tidy up folders left empty (e.g. transactions/2025/ after migration, or a deleted user's folder).
+    let dir = path.dirname(file);
+    while (dir.startsWith(this.root) && dir !== this.root && (await fs.readdir(dir).catch(() => ["keep"])).length === 0) {
       await fs.rmdir(dir).catch(() => undefined);
+      dir = path.dirname(dir);
     }
   }
 }

@@ -30,9 +30,11 @@ async function Settings() {
       <Card title="Profile">
         <ProfileForm name={user.name} email={user.email} />
       </Card>
-      <Card title="Password" description="Changing it signs out every other device.">
-        <PasswordForm />
-      </Card>
+      <div id="password" className="min-w-0 scroll-mt-20">
+        <Card title="Password" description="Changing it signs out every other device." className="h-full">
+          <PasswordForm />
+        </Card>
+      </div>
       <Card title="Negative balance alerts">
         <AlertsForm recipient={settings.alerts.recipient} enabled={settings.alerts.enabled} />
       </Card>
@@ -46,10 +48,12 @@ async function Settings() {
         <p className="text-sm text-slate-600">
           Data is stored as JSON files in{" "}
           <strong>{storage === "blob" ? "Vercel Blob (private store)" : "the local data/ folder (development)"}</strong>:{" "}
-          <code className="rounded bg-slate-100 px-1 text-xs">users.json</code>,{" "}
+          accounts in <code className="rounded bg-slate-100 px-1 text-xs">users.json</code>, and your own data in a private folder,{" "}
+          <code className="rounded bg-slate-100 px-1 text-xs">users/&lt;your id&gt;/</code>:{" "}
           <code className="rounded bg-slate-100 px-1 text-xs">settings.json</code>,{" "}
-          <code className="rounded bg-slate-100 px-1 text-xs">categories.json</code> and one file per year,{" "}
-          <code className="rounded bg-slate-100 px-1 text-xs">transactions/YYYY.json</code>, grouped by month and then by day.
+          <code className="rounded bg-slate-100 px-1 text-xs">categories.json</code>, one file per year,{" "}
+          <code className="rounded bg-slate-100 px-1 text-xs">transactions/YYYY.json</code> (grouped by month and then by day), and one file per loan,{" "}
+          <code className="rounded bg-slate-100 px-1 text-xs">loans/loan_001.json</code>. Other users cannot see it.
         </p>
       </Card>
     </div>

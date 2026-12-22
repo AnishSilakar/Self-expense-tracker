@@ -48,6 +48,9 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
       return { error: "Incorrect email or password.", email };
     }
 
+    if (user.disabled) {
+      return { error: "This account has been disabled. Ask the administrator to re-enable it.", email };
+    }
     clearFailures(key);
     await createSession(user);
   } catch (error) {

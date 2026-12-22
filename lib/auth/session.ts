@@ -5,7 +5,7 @@ import { cache } from "react";
 import { findUserById } from "../repo/users";
 import { SESSION_COOKIE, SESSION_MAX_AGE_SECONDS, signSession, verifySession } from "./token";
 
-export type SessionUser = { id: string; name: string; email: string };
+export type SessionUser = { id: string; name: string; email: string; role: "admin" | "user"; mustChangePassword: boolean };
 
 export async function createSession(user: { id: string; sessionVersion: number }) {
   const exp = Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_SECONDS;
@@ -33,13 +33,20 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const payload = await verifySession(token);
   if (!payload) return null;
   const user = await findUserById(payload.uid);
-  if (!user || user.sessionVersion !== payload.sv) return null;
-  return { id: user.id, name: user.name, email: user.email };
+  if (!user || user.sessionVersion !== payload.sv || user.disabled) return null;
+  return { id: user.id, name: user.name, email: user.email, role: user.role, mustChangePassword: !!user.mustChangePassword };
 });
 
 /** Use in every protected page and Server Action. */
 export async function requireUser(): Promise<SessionUser> {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+  return user;
+}
+
+/** Use in every admin-only page and Server Action. */
+export async function requireAdmin(): Promise<SessionUser> {
+  const user = await requireUser();
+  if (user.role !== "admin") redirect("/dashboard");
   return user;
 }

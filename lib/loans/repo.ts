@@ -8,6 +8,7 @@ import { getSettings } from "../repo/settings";
 import { removeLinkedTransaction, upsertLinkedTransaction } from "../repo/transactions";
 import { getStorage, StorageConflictError } from "../storage/driver";
 import { readJson, updateJson } from "../storage/json-store";
+import { dataScope } from "../storage/scope";
 import {
   amortize,
   buildLedger,
@@ -21,17 +22,19 @@ import {
 import { LOAN_ID, loanFileSchema, type LoanDetails, type LoanFile, type LoanPayment } from "./schema";
 
 /**
- * Storage: one JSON file per loan, loans/loan_001.json, loans/loan_002.json, …
+ * Storage: one JSON file per loan in the signed-in user's folder,
+ * users/<userId>/loans/loan_001.json, loan_002.json, …
  * Each file holds the loan's terms, EMI calculation, original schedule,
  * installment ledger, complete payment history and summary. Derived parts are
  * recalculated from the terms and payments on every save, so they can never
  * drift from the source data.
  */
-const PREFIX = "loans/";
-export const loanKey = (id: string) => {
+const loansPrefix = async () => (await dataScope()).key("loans/");
+export const loanKey = async (id: string) => {
   if (!LOAN_ID.test(id)) throw new Error("Invalid loan id.");
-  return `${PREFIX}${id}.json`;
+  return `${await loansPrefix()}${id}.json`;
 };
+const LOAN_FILE = /(?:^|\/)loans\/loan_(\d{3,})\.json$/;
 
 export type LoanView = LoanFile & {
   ledger: LedgerRow[];
@@ -118,7 +121,7 @@ function toView(file: LoanFile, todayDate: string): LoanView {
 /* ---------------- reads ---------------- */
 
 export const listLoans = cache(async (): Promise<LoanView[]> => {
-  const keys = (await getStorage().list(PREFIX)).filter((k) => /^loans\/loan_\d{3,}\.json$/.test(k));
+  const keys = (await getStorage().list(await loansPrefix())).filter((k) => LOAN_FILE.test(k));
   const [files, todayDate] = await Promise.all([Promise.all(keys.map((k) => readJson(k, loanFileSchema))), today()]);
   return files
     .filter((f): f is LoanFile => !!f)
@@ -128,7 +131,7 @@ export const listLoans = cache(async (): Promise<LoanView[]> => {
 
 export const getLoan = cache(async (id: string): Promise<LoanView | null> => {
   if (!LOAN_ID.test(id)) return null;
-  const [file, todayDate] = await Promise.all([readJson(loanKey(id), loanFileSchema), today()]);
+  const [file, todayDate] = await Promise.all([readJson(await loanKey(id), loanFileSchema), today()]);
   return file ? toView(file, todayDate) : null;
 });
 
@@ -138,8 +141,8 @@ export async function createLoan(details: LoanDetails): Promise<LoanFile> {
   const storage = getStorage();
   const todayDate = await today();
   for (let attempt = 0; attempt < 10; attempt++) {
-    const keys = await storage.list(PREFIX);
-    const max = keys.reduce((m, k) => Math.max(m, Number(k.match(/^loans\/loan_(\d+)\.json$/)?.[1] ?? 0)), 0);
+    const keys = await storage.list(await loansPrefix());
+    const max = keys.reduce((m, k) => Math.max(m, Number(k.match(LOAN_FILE)?.[1] ?? 0)), 0);
     const id = `loan_${String(max + 1).padStart(3, "0")}`;
     const now = new Date().toISOString();
     const file = loanFileSchema.parse(
@@ -147,7 +150,7 @@ export async function createLoan(details: LoanDetails): Promise<LoanFile> {
     );
     try {
       // etag null = create only; fails if another request took this number first.
-      await storage.write(loanKey(id), JSON.stringify(file, null, 2), null);
+      await storage.write(await loanKey(id), JSON.stringify(file, null, 2), null);
       return file;
     } catch (error) {
       if (!(error instanceof StorageConflictError)) throw error;
@@ -166,7 +169,7 @@ async function updateLoan<R>(
   autoStatus = true,
 ) {
   const todayDate = await today();
-  return updateJson(loanKey(id), loanFileSchema, notFound, (current) => {
+  return updateJson(await loanKey(id), loanFileSchema, notFound, (current) => {
     const { file, result } = mutate(current);
     return { next: materialize(file, todayDate, autoStatus), result };
   });
@@ -193,11 +196,11 @@ export async function deleteLoan(id: string, removeExpenses: boolean) {
     await Promise.all(linked.map((p) => removeLinkedTransaction(p.expenseTransactionId!, p.date)));
     await recheckAlerts(linked.map((p) => periodFromDate(p.date)));
   }
-  await getStorage().remove(loanKey(id));
+  await getStorage().remove(await loanKey(id));
 }
 
 async function getLoanFresh(id: string) {
-  return readJson(loanKey(id), loanFileSchema);
+  return readJson(await loanKey(id), loanFileSchema);
 }
 
 /* ---------------- payments ---------------- */

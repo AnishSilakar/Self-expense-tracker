@@ -38,8 +38,24 @@ function Status({ state }: { state: UserFormState }) {
     <>
       {state.error && <p role="alert" className="alert-error">{state.error}</p>}
       {state.ok && <p role="status" className="alert-success">{state.ok}</p>}
+      {state.mail?.ok && <p role="status" className="alert-success">✓ Sign-in details emailed to {state.mail.to}.</p>}
+      {state.mail && !state.mail.ok && (
+        <p role="alert" className="alert-warning">▲ The email to {state.mail.to} could not be sent ({state.mail.error}). Share the password below with them yourself.</p>
+      )}
       {state.tempPassword && <TempPassword value={state.tempPassword} />}
     </>
+  );
+}
+
+function SendEmailToggle({ id }: { id: string }) {
+  return (
+    <label htmlFor={id} className="flex items-start gap-2 text-sm text-slate-700">
+      <input id={id} type="checkbox" name="sendEmail" value="1" defaultChecked className="mt-0.5 h-4 w-4 accent-emerald-600" />
+      <span>
+        Email the sign-in details to the user
+        <span className="block text-xs text-slate-500">Sends their email, the temporary password and a sign-in link. The password is still shown here too.</span>
+      </span>
+    </label>
   );
 }
 
@@ -76,6 +92,7 @@ export function CreateUserForm({ action }: { action: Action }) {
           <Err msg={fe.password} />
         </div>
       </div>
+      <SendEmailToggle id="new-send" />
       <p className="text-xs text-slate-500">Each user gets their own private income, expenses, categories, budget, alerts and loans, starting from the default setup.</p>
       <button type="submit" disabled={pending} className="btn-primary">{pending ? "Creating…" : "Create account"}</button>
     </form>
@@ -135,6 +152,7 @@ export function ResetPasswordForm({ action }: { action: Action }) {
         <input id="reset-password" name="password" type="text" autoComplete="new-password" className="input" placeholder="Leave blank to generate" />
         <Err msg={state.fieldErrors?.password} />
       </div>
+      <SendEmailToggle id="reset-send" />
       <button type="submit" disabled={pending} className="btn-secondary">{pending ? "Resetting…" : "Reset password"}</button>
     </form>
   );

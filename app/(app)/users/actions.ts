@@ -4,6 +4,7 @@ import { randomInt } from "node:crypto";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { sendAccountEmail } from "@/lib/account-email";
 import { requireAdmin } from "@/lib/auth/session";
 import { createUser, deleteUser, findUserById, resetUserPassword, updateUser } from "@/lib/repo/users";
 
@@ -14,7 +15,15 @@ export type UserFormState = {
   values?: Record<string, string>;
   /** shown once, right after it is generated */
   tempPassword?: string;
+  /** outcome of emailing the sign-in details */
+  mail?: { ok: true; to: string } | { ok: false; to: string; error: string };
 };
+
+async function mailDetails(kind: "created" | "reset", user: { name: string; email: string }, password: string, adminName: string) {
+  const result = await sendAccountEmail({ kind, name: user.name, email: user.email, password, adminName });
+  if (!result.ok) console.error(`[users] account email to ${user.email} failed: ${result.error}`);
+  return result.ok ? { ok: true as const, to: user.email } : { ok: false as const, to: user.email, error: result.error };
+}
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
 function generatePassword(length = 14) {
@@ -38,7 +47,7 @@ function fieldErrors(issues: z.core.$ZodIssue[]) {
 const message = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong.");
 
 export async function createUserAction(_prev: UserFormState, formData: FormData): Promise<UserFormState> {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const values = Object.fromEntries(["name", "email", "role"].map((k) => [k, String(formData.get(k) ?? "")]));
   const parsed = z.object({ name, email, role, password: optionalPassword }).safeParse({ ...values, password: String(formData.get("password") ?? "") });
   if (!parsed.success) return { error: "Please fix the highlighted fields.", fieldErrors: fieldErrors(parsed.error.issues), values };
@@ -49,10 +58,12 @@ export async function createUserAction(_prev: UserFormState, formData: FormData)
   } catch (error) {
     return { error: message(error), values };
   }
+  const mail = formData.get("sendEmail") === "1" ? await mailDetails("created", parsed.data, password, admin.name) : undefined;
   refresh();
   return {
     ok: `Account created for ${parsed.data.email}. They will be asked to choose their own password after signing in.`,
     tempPassword: password,
+    mail,
   };
 }
 
@@ -88,12 +99,14 @@ export async function resetPasswordAction(id: string, _prev: UserFormState, form
   const parsed = optionalPassword.safeParse(String(formData.get("password") ?? ""));
   if (!parsed.success) return { fieldErrors: { password: parsed.error.issues[0].message } };
   const password = parsed.data || generatePassword();
+  let user;
   try {
-    await resetUserPassword(id, password);
+    user = await resetUserPassword(id, password);
   } catch (error) {
     return { error: message(error) };
   }
-  return { ok: "Password reset. The user has been signed out and must choose a new password after signing in.", tempPassword: password };
+  const mail = formData.get("sendEmail") === "1" ? await mailDetails("reset", user, password, admin.name) : undefined;
+  return { ok: "Password reset. The user has been signed out and must choose a new password after signing in.", tempPassword: password, mail };
 }
 
 export async function deleteUserAction(formData: FormData) {

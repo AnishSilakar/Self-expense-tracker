@@ -58,73 +58,23 @@ function createPool(url: string): Pool {
   });
 }
 
-/** The one-time copy from Vercel Blob failed; the message says what to do. */
-export class ImportError extends Error {
-  name = "ImportError";
-}
-
 export class MysqlDriver implements StorageDriver {
   readonly name = "mysql" as const;
   private ready: Promise<void> | null = null;
 
-  constructor(private readonly url: string, private readonly importFrom?: () => StorageDriver | null) {}
+  constructor(private readonly url: string) {}
 
   private get pool() {
     return (globalPool.__expenseTrackerPool ??= createPool(this.url));
   }
 
-  /** Creates the table on first use, and imports existing data once (see importExisting). */
+  /** Creates the table on first use. */
   private init() {
-    this.ready ??= (async () => {
-      await this.pool.query(CREATE_TABLE);
-      await this.importExisting();
-    })().catch((error) => {
+    this.ready ??= this.pool.query(CREATE_TABLE).then(() => undefined).catch((error) => {
       this.ready = null;
       throw error;
     });
     return this.ready;
-  }
-
-  /**
-   * When switching to the database from Vercel Blob, copy every existing
-   * document across, so no data is left behind. users.json is copied last and
-   * marks the import as complete: until it is in the database, every new
-   * server instance repeats the (idempotent, create-only) import before it
-   * serves a request, so no request can see a half-imported store, and none
-   * can mistake it for a fresh install and create a new admin account.
-   */
-  private async importExisting() {
-    const source = this.importFrom?.();
-    if (!source) return;
-    const [done] = await this.pool.execute<RowDataPacket[]>(`SELECT 1 FROM ${TABLE} WHERE doc_key = 'users.json'`);
-    if (done.length > 0) return;
-    try {
-      await this.copyFrom(source);
-    } catch (error) {
-      console.error("[storage] import from Blob failed", error);
-      const detail = error instanceof Error ? error.message : String(error);
-      // Refuse to start empty: that would create a fresh admin account and strand the old data.
-      throw new ImportError(
-        `Could not copy your existing data from the Vercel Blob store into the database (${detail.slice(0, 160)}). ` +
-          `If the Blob store shows "Limits Exceeded", wait until its usage resets and redeploy, ` +
-          `or disconnect the Blob store from this project to start with an empty database instead.`,
-      );
-    }
-  }
-
-  private async copyFrom(source: StorageDriver) {
-    const keys = (await source.list("")).sort((a, b) => Number(a === "users.json") - Number(b === "users.json"));
-    let copied = 0;
-    for (const key of keys) {
-      const found = await source.read(key);
-      if (!found) continue;
-      const [result] = await this.pool.execute<mysql.ResultSetHeader>(
-        `INSERT IGNORE INTO ${TABLE} (doc_key, body, etag) VALUES (?, ?, ?)`,
-        [key, found.body, etagOf(found.body)],
-      );
-      copied += result.affectedRows;
-    }
-    if (copied) console.info(`[storage] imported ${copied} of ${keys.length} document(s) from ${source.name} into the database`);
   }
 
   async read(key: string) {

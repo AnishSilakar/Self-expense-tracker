@@ -1,6 +1,6 @@
 # Monthly Expense Tracker
 
-A personal finance app built with Next.js 16 (App Router), TypeScript and Tailwind CSS. It tracks monthly income, expenses and savings against a percentage-based budget, produces monthly and yearly reports, and emails an alert (Gmail SMTP, or Resend) when a month's balance goes negative. All data is stored as JSON documents: in a **MySQL-compatible database such as TiDB Cloud** (`DATABASE_URL`), in a **private Vercel Blob store**, or in `./data` during local development.
+A personal finance app built with Next.js 16 (App Router), TypeScript and Tailwind CSS. It tracks monthly income, expenses and savings against a percentage-based budget, produces monthly and yearly reports, and emails an alert (Gmail SMTP, or Resend) when a month's balance goes negative. All data is stored as JSON documents: in a **MySQL-compatible database such as TiDB Cloud** (`DATABASE_URL`) in production, or in `./data` during local development.
 
 ## Features
 
@@ -49,7 +49,7 @@ Inside a year file, each month holds its days and each day holds any number of e
 
 Files from the older one-file-per-month layout (`transactions/YYYY/MM.json`) are merged into the year file automatically the first time that year is read, and then removed.
 
-Every write is validated with zod before it is saved. Writes are read-modify-write with optimistic concurrency: in the database, an `UPDATE … WHERE etag = ?` on a SHA-256 content hash; on Blob, `ifMatch` ETags; locally, content hashes plus atomic temp-file renames. A concurrent update is retried and is never silently overwritten.
+Every write is validated with zod before it is saved. Writes are read-modify-write with optimistic concurrency: in the database, an `UPDATE … WHERE etag = ?` on a SHA-256 content hash; locally, content hashes plus atomic temp-file renames. A concurrent update is retried and is never silently overwritten.
 
 ## Local development
 
@@ -59,7 +59,7 @@ cp .env.example .env.local   # then fill in SESSION_SECRET, ADMIN_EMAIL, ADMIN_P
 npm run dev
 ```
 
-Sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`. The account is created on first start, and only the password hash is stored. Without `DATABASE_URL` or `BLOB_READ_WRITE_TOKEN`, data goes to `./data` (git-ignored).
+Sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`. The account is created on first start, and only the password hash is stored. Without `DATABASE_URL`, data goes to `./data` (git-ignored).
 
 Generate a session secret:
 
@@ -70,9 +70,7 @@ node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ## Deploying to Vercel
 
 1. Push the repository to GitHub and import it in Vercel.
-2. Storage, either:
-   - **TiDB Cloud (recommended, free tier):** create a Serverless cluster and a database (e.g. `expense_tracker`), click **Connect**, copy the connection string, and add it as `DATABASE_URL` (`mysql://USER:PASSWORD@HOST:4000/expense_tracker`). The app creates its one table, `app_documents` (one row per JSON document), on first use. If a Blob store is also connected, its existing data is imported into the empty database automatically, once.
-   - **Vercel Blob:** in **Storage**, create a **Blob** store with **private** access and connect it. This sets `BLOB_READ_WRITE_TOKEN`, or `BLOB_STORE_ID` (the app accepts either).
+2. **Storage (TiDB Cloud, free tier):** create a Serverless cluster and a database (e.g. `expense_tracker`), click **Connect**, copy the connection string, and add it as `DATABASE_URL` (`mysql://USER:PASSWORD@HOST:4000/expense_tracker`). The app creates its one table, `app_documents` (one row per JSON document), on first use.
 3. Add these environment variables in **Settings → Environment Variables**:
 
    | Variable | Value |
@@ -88,7 +86,7 @@ node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 
 4. Deploy, sign in, then open **Profile & Settings → Email delivery**: use **Check SMTP login** and **Send test email** to confirm that alerts are delivered.
 
-On Vercel the app refuses to start writing data if neither `DATABASE_URL` nor a Blob store is configured. Vercel's filesystem is ephemeral, so it never falls back to local files there.
+On Vercel the app refuses to start writing data if `DATABASE_URL` is not set. Vercel's filesystem is ephemeral, so it never falls back to local files there.
 
 > **Resend sender:** the `onboarding@resend.dev` test sender only delivers to the email address that owns the Resend account. To deliver to any other address, verify a domain in Resend and use it in `ALERT_EMAIL_FROM`.
 
@@ -105,7 +103,7 @@ app/(app)/reports/monthly    monthly report
 app/(app)/reports/yearly     yearly report
 app/(app)/settings           profile, password, alerts, preferences
 app/api/export               CSV export (authenticated)
-lib/storage                  MySQL/TiDB, Blob and filesystem drivers + validated JSON store
+lib/storage                  MySQL/TiDB and filesystem drivers + validated JSON store
 lib/repo                     users, settings, categories, transactions
 lib/auth                     password hashing, session tokens, Data Access Layer
 lib/finance.ts               monthly / yearly calculations

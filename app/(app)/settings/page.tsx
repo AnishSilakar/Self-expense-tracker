@@ -47,7 +47,7 @@ async function Settings() {
       <Card title="Storage" className="xl:col-span-2">
         <p className="text-sm text-slate-600">
           Data is stored as JSON files in{" "}
-          <strong>{storage === "mysql" ? "the MySQL database (TiDB Cloud), one row per document" : storage === "blob" ? "Vercel Blob (private store)" : "the local data/ folder (development)"}</strong>:{" "}
+          <strong>{storage === "mysql" ? "the MySQL database (TiDB Cloud), one row per document" : "the local data/ folder (development)"}</strong>:{" "}
           accounts in <code className="rounded bg-slate-100 px-1 text-xs">users.json</code>, and your own data in a private folder,{" "}
           <code className="rounded bg-slate-100 px-1 text-xs">users/&lt;your id&gt;/</code>:{" "}
           <code className="rounded bg-slate-100 px-1 text-xs">settings.json</code>,{" "}

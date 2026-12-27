@@ -2,15 +2,6 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import {
-  BlobNotFoundError,
-  BlobPreconditionFailedError,
-  del,
-  get,
-  head,
-  list,
-  put,
-} from "@vercel/blob";
 import { databaseUrl, MysqlDriver } from "./mysql-driver";
 
 /**
@@ -21,7 +12,7 @@ import { databaseUrl, MysqlDriver } from "./mysql-driver";
  * conditional, so two concurrent updates can never silently overwrite each other.
  */
 export interface StorageDriver {
-  readonly name: "mysql" | "blob" | "filesystem";
+  readonly name: "mysql" | "filesystem";
   read(key: string): Promise<{ body: string; etag: string } | null>;
   /**
    * @param etag  the etag from the last read, or `null` when the caller expects the
@@ -42,90 +33,6 @@ export class StorageConflictError extends Error {
 function assertSafeKey(key: string) {
   if (!/^[a-z0-9][a-z0-9/_.-]*\.json$/i.test(key) || key.includes("..")) {
     throw new Error(`Invalid storage key: ${key}`);
-  }
-}
-
-/* ------------------------------------------------------------------ */
-/* Vercel Blob (production)                                            */
-/* ------------------------------------------------------------------ */
-
-class BlobDriver implements StorageDriver {
-  readonly name = "blob" as const;
-  constructor(
-    private readonly prefix: string,
-    /** Omitted when the store is connected via BLOB_STORE_ID: the SDK then uses Vercel's OIDC token. */
-    private readonly token?: string,
-  ) {}
-
-  private pathname(key: string) {
-    assertSafeKey(key);
-    return `${this.prefix}${key}`;
-  }
-
-  async read(key: string) {
-    const pathname = this.pathname(key);
-    // The version tag must come from the Blob API (head), not from the download's
-    // HTTP ETag header: the CDN serves compressed JSON with a weak/transformed ETag
-    // that never matches `ifMatch` on write, which made every save of an existing
-    // file fail. Read the tag FIRST, then the body: if the file changes in between,
-    // the tag is stale, the conditional write fails, and the update is retried.
-    let etag: string;
-    try {
-      etag = (await head(pathname, { token: this.token })).etag;
-    } catch (error) {
-      if (error instanceof BlobNotFoundError) return null;
-      throw error;
-    }
-    // useCache: false bypasses the CDN so we always see the latest write.
-    const result = await get(pathname, { access: "private", useCache: false, token: this.token });
-    if (!result || result.statusCode !== 200) return null;
-    const body = await new Response(result.stream).text();
-    return { body, etag };
-  }
-
-  async write(key: string, body: string, etag: string | null) {
-    try {
-      await put(this.pathname(key), body, {
-        access: "private",
-        contentType: "application/json",
-        addRandomSuffix: false,
-        cacheControlMaxAge: 60,
-        token: this.token,
-        // Existing file: only overwrite the exact version we read.
-        // New file: refuse to overwrite if someone else created it first.
-        ...(etag ? { allowOverwrite: true, ifMatch: etag } : { allowOverwrite: false }),
-      });
-    } catch (error) {
-      if (error instanceof BlobPreconditionFailedError) {
-        throw new StorageConflictError(key);
-      }
-      // A create (allowOverwrite: false) fails if another request created the file
-      // first. The SDK has no dedicated error for that, so confirm by re-reading.
-      if (!etag && (await this.read(key).catch(() => null))) {
-        throw new StorageConflictError(key);
-      }
-      throw error;
-    }
-  }
-
-  async list(prefix: string) {
-    const keys: string[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await list({
-        prefix: `${this.prefix}${prefix}`,
-        cursor,
-        limit: 1000,
-        token: this.token,
-      });
-      for (const blob of page.blobs) keys.push(blob.pathname.slice(this.prefix.length));
-      cursor = page.hasMore ? page.cursor : undefined;
-    } while (cursor);
-    return keys;
-  }
-
-  async remove(key: string) {
-    await del(this.pathname(key), { token: this.token });
   }
 }
 
@@ -233,54 +140,23 @@ class FileSystemDriver implements StorageDriver {
 let driver: StorageDriver | undefined;
 
 /**
- * The store's read-write token. Vercel names it BLOB_READ_WRITE_TOKEN by default,
- * but a custom prefix chosen when connecting the store renames it
- * (e.g. STORAGE_READ_WRITE_TOKEN), so also accept any variable whose value is a
- * Blob read-write token.
+ * Production (and any deployment with DATABASE_URL): the MySQL-compatible
+ * database, TiDB Cloud. Local development without DATABASE_URL: ./data.
  */
-export function findBlobToken(): string | undefined {
-  if (process.env.BLOB_READ_WRITE_TOKEN) return process.env.BLOB_READ_WRITE_TOKEN;
-  return Object.entries(process.env).find(
-    ([key, value]) => key.endsWith("_READ_WRITE_TOKEN") && value?.startsWith("vercel_blob_rw_"),
-  )?.[1];
-}
-
-/** Connecting a store sets a read-write token, or a store id used with OIDC. */
-export function hasBlobStore() {
-  return !!(findBlobToken() || process.env.BLOB_STORE_ID);
-}
-
-function blobPrefix() {
-  const prefix = (process.env.BLOB_PATH_PREFIX ?? "expense-tracker/data/").replace(/^\/+/, "");
-  return prefix.endsWith("/") ? prefix : `${prefix}/`;
-}
-
 export function getStorage(): StorageDriver {
   if (driver) return driver;
 
-  const token = findBlobToken();
   const forced = process.env.STORAGE_DRIVER;
-
-  // MySQL-compatible database (TiDB Cloud) when DATABASE_URL is set.
   const dbUrl = databaseUrl();
-  if (forced === "mysql" || (!forced && dbUrl)) {
+  if (forced === "mysql" || (forced !== "filesystem" && dbUrl)) {
     if (!dbUrl) throw new Error("STORAGE_DRIVER=mysql requires DATABASE_URL.");
-    // Existing Blob data, if any, is imported into an empty database once.
-    driver = new MysqlDriver(dbUrl, () => (hasBlobStore() ? new BlobDriver(blobPrefix(), token) : null));
-    return driver;
-  }
-
-  if (forced === "blob" || (forced !== "filesystem" && hasBlobStore())) {
-    if (!hasBlobStore()) throw new Error("STORAGE_DRIVER=blob requires BLOB_READ_WRITE_TOKEN or BLOB_STORE_ID.");
-    driver = new BlobDriver(blobPrefix(), token);
+    driver = new MysqlDriver(dbUrl);
     return driver;
   }
 
   if (process.env.VERCEL) {
     // Vercel's filesystem is read-only/ephemeral: refuse to silently lose data.
-    throw new Error(
-      "Persistent storage is not configured. Set DATABASE_URL to your TiDB Cloud (MySQL) connection string, or connect a private Vercel Blob store.",
-    );
+    throw new Error("Persistent storage is not configured. Set DATABASE_URL to your TiDB Cloud (MySQL) connection string.");
   }
 
   driver = new FileSystemDriver(path.resolve(/*turbopackIgnore: true*/ process.cwd(), process.env.DATA_DIR ?? "data"));

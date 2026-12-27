@@ -31,7 +31,7 @@ export default function LoginPage(props: PageProps<"/login">) {
 
 async function LoginGate({ searchParams }: { searchParams: PageProps<"/login">["searchParams"] }) {
   // The config check talks to storage, which must happen per request, never
-  // while prerendering at build time (the Blob SDK reads the current time).
+  // while prerendering at build time.
   await connection();
   const problems = await getConfigProblems();
   if (problems.length > 0) {

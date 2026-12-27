@@ -14,6 +14,7 @@ import { StorageConflictError, type StorageDriver } from "./driver";
  */
 const TABLE = "app_documents";
 
+/** Same as db/migrations/001_create_app_documents.sql; a safety net if migrations have not run. */
 const CREATE_TABLE = `
 CREATE TABLE IF NOT EXISTS ${TABLE} (
   doc_key   VARCHAR(512) NOT NULL,

@@ -4,9 +4,13 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node scripts/db.mjs migrate --if-configured && next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "db:migrate": "node scripts/db.mjs migrate",
+    "db:status": "node scripts/db.mjs status",
+    "db:seed": "node scripts/db.mjs seed",
+    "db:setup": "node scripts/db.mjs setup"
   },
   "dependencies": {
     "mysql2": "^3.27.0",

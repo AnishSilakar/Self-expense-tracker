@@ -67,10 +67,24 @@ Generate a session secret:
 node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ```
 
+## Database: migrations and seeders
+
+The schema lives in `db/migrations/` (numbered `.sql` files, each applied once and recorded in the `schema_migrations` table). Seeders in `db/seeders/` create the admin account from `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_NAME` and the default budget (settings and categories) for every account. Seeders never overwrite existing data, so they are safe to run again.
+
+```bash
+npm run db:status                    # applied / pending migrations
+npm run db:migrate                   # apply pending migrations
+npm run db:seed                      # run the seeders
+npm run db:setup                     # migrate + seed
+npm run db:setup -- --env .env.vercel   # against the database configured in another env file
+```
+
+The commands read `DATABASE_URL` from the environment or `.env.local`. `npm run build` applies pending migrations first, so every Vercel deployment migrates the database automatically (it skips this when `DATABASE_URL` is not set, e.g. local builds). To change the schema, add a new file such as `db/migrations/002_add_something.sql`; never edit one that has already run.
+
 ## Deploying to Vercel
 
 1. Push the repository to GitHub and import it in Vercel.
-2. **Storage (TiDB Cloud, free tier):** create a Serverless cluster and a database (e.g. `expense_tracker`), click **Connect**, copy the connection string, and add it as `DATABASE_URL` (`mysql://USER:PASSWORD@HOST:4000/expense_tracker`). The app creates its one table, `app_documents` (one row per JSON document), on first use.
+2. **Storage (TiDB Cloud, free tier):** create a Serverless cluster and a database (e.g. `expense_tracker`), click **Connect**, copy the connection string, and add it as `DATABASE_URL` (`mysql://USER:PASSWORD@HOST:4000/expense_tracker`). Migrations create its one table, `app_documents` (one row per JSON document), during the build.
 3. Add these environment variables in **Settings → Environment Variables**:
 
    | Variable | Value |

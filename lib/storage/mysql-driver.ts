@@ -82,15 +82,18 @@ export class MysqlDriver implements StorageDriver {
 
   /**
    * When switching to the database from Vercel Blob, copy every existing
-   * document across once, so no data is left behind. Runs only while the
-   * table is empty; rows are inserted create-only, so it is safe to repeat.
+   * document across, so no data is left behind. users.json is copied last and
+   * marks the import as complete: until it is in the database, every new
+   * server instance repeats the (idempotent, create-only) import before it
+   * serves a request, so no request can see a half-imported store, and none
+   * can mistake it for a fresh install and create a new admin account.
    */
   private async importExisting() {
     const source = this.importFrom?.();
     if (!source) return;
-    const [rows] = await this.pool.query<RowDataPacket[]>(`SELECT 1 FROM ${TABLE} LIMIT 1`);
-    if (rows.length > 0) return;
-    const keys = await source.list("");
+    const [done] = await this.pool.execute<RowDataPacket[]>(`SELECT 1 FROM ${TABLE} WHERE doc_key = 'users.json'`);
+    if (done.length > 0) return;
+    const keys = (await source.list("")).sort((a, b) => Number(a === "users.json") - Number(b === "users.json"));
     let copied = 0;
     for (const key of keys) {
       const found = await source.read(key);
@@ -101,7 +104,7 @@ export class MysqlDriver implements StorageDriver {
       );
       copied += result.affectedRows;
     }
-    if (keys.length) console.info(`[storage] imported ${copied} of ${keys.length} document(s) from ${source.name} into the database`);
+    if (copied) console.info(`[storage] imported ${copied} of ${keys.length} document(s) from ${source.name} into the database`);
   }
 
   async read(key: string) {

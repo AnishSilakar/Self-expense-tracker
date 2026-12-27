@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
     agentFeedback: true,
   },
   cacheComponents: true,
+  // Database driver: load with Node's require instead of bundling it.
+  serverExternalPackages: ["mysql2"],
   partialPrefetching: true,
   turbopack: {
     rules: {

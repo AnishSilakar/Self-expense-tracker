@@ -11,6 +11,7 @@ import {
   list,
   put,
 } from "@vercel/blob";
+import { databaseUrl, MysqlDriver } from "./mysql-driver";
 
 /**
  * A minimal key/value document store for JSON files.
@@ -20,7 +21,7 @@ import {
  * conditional, so two concurrent updates can never silently overwrite each other.
  */
 export interface StorageDriver {
-  readonly name: "blob" | "filesystem";
+  readonly name: "mysql" | "blob" | "filesystem";
   read(key: string): Promise<{ body: string; etag: string } | null>;
   /**
    * @param etag  the etag from the last read, or `null` when the caller expects the
@@ -249,23 +250,36 @@ export function hasBlobStore() {
   return !!(findBlobToken() || process.env.BLOB_STORE_ID);
 }
 
+function blobPrefix() {
+  const prefix = (process.env.BLOB_PATH_PREFIX ?? "expense-tracker/data/").replace(/^\/+/, "");
+  return prefix.endsWith("/") ? prefix : `${prefix}/`;
+}
+
 export function getStorage(): StorageDriver {
   if (driver) return driver;
 
   const token = findBlobToken();
   const forced = process.env.STORAGE_DRIVER;
 
+  // MySQL-compatible database (TiDB Cloud) when DATABASE_URL is set.
+  const dbUrl = databaseUrl();
+  if (forced === "mysql" || (!forced && dbUrl)) {
+    if (!dbUrl) throw new Error("STORAGE_DRIVER=mysql requires DATABASE_URL.");
+    // Existing Blob data, if any, is imported into an empty database once.
+    driver = new MysqlDriver(dbUrl, () => (hasBlobStore() ? new BlobDriver(blobPrefix(), token) : null));
+    return driver;
+  }
+
   if (forced === "blob" || (forced !== "filesystem" && hasBlobStore())) {
     if (!hasBlobStore()) throw new Error("STORAGE_DRIVER=blob requires BLOB_READ_WRITE_TOKEN or BLOB_STORE_ID.");
-    const prefix = (process.env.BLOB_PATH_PREFIX ?? "expense-tracker/data/").replace(/^\/+/, "");
-    driver = new BlobDriver(prefix.endsWith("/") ? prefix : `${prefix}/`, token);
+    driver = new BlobDriver(blobPrefix(), token);
     return driver;
   }
 
   if (process.env.VERCEL) {
     // Vercel's filesystem is read-only/ephemeral: refuse to silently lose data.
     throw new Error(
-      "Persistent storage is not configured. Connect a private Vercel Blob store to this project.",
+      "Persistent storage is not configured. Set DATABASE_URL to your TiDB Cloud (MySQL) connection string, or connect a private Vercel Blob store.",
     );
   }
 

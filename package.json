@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@vercel/blob": "^3.0.0",
+    "mysql2": "^3.27.0",
     "next": "16.5.3",
     "nodemailer": "^10.6.8",
     "react": "19.3.1",

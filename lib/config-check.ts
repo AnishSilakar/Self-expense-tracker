@@ -1,5 +1,6 @@
 import "server-only";
 import { getStorage, hasBlobStore } from "./storage/driver";
+import { databaseUrl } from "./storage/mysql-driver";
 
 /**
  * Detects deployment misconfiguration so the login page can explain it instead of
@@ -12,13 +13,13 @@ export async function getConfigProblems(): Promise<string[]> {
   if (!secret) problems.push("SESSION_SECRET is not set.");
   else if (secret.length < 32) problems.push("SESSION_SECRET must be at least 32 characters long.");
 
-  if (process.env.VERCEL && !hasBlobStore()) {
+  if (process.env.VERCEL && !hasBlobStore() && !databaseUrl()) {
     // Variable names only (never values), to show what this deployment can see.
     const related = Object.keys(process.env).filter((k) => /BLOB|STORE|READ_WRITE/i.test(k)).sort();
     problems.push(
-      `No Vercel Blob store is connected: no Blob read-write token or BLOB_STORE_ID is visible to this deployment ` +
-        `(environment: ${process.env.VERCEL_ENV ?? "unknown"}; Blob-related variables found: ${related.length ? related.join(", ") : "none"}). ` +
-        `Create a Blob store with Private access, connect it to this project for the ${process.env.VERCEL_ENV ?? "production"} environment, then redeploy.`,
+      `No storage is configured. To use TiDB Cloud, set DATABASE_URL to its MySQL connection string ` +
+        `(mysql://USER:PASSWORD@HOST:4000/DATABASE) for the ${process.env.VERCEL_ENV ?? "production"} environment, then redeploy. ` +
+        `(Alternatively connect a private Vercel Blob store. Blob-related variables found: ${related.length ? related.join(", ") : "none"}.)`,
     );
   } else {
     try {
@@ -29,7 +30,9 @@ export async function getConfigProblems(): Promise<string[]> {
       problems.push(
         /public/i.test(message)
           ? "The connected Blob store is Public. This app stores financial data privately: create a store with Private access, connect it, and redeploy."
-          : `Storage is not reachable: ${message.slice(0, 200)}`,
+          : databaseUrl()
+            ? `The database (DATABASE_URL) is not reachable: ${message.slice(0, 200)}. Check the host, port 4000, user, password and database name, and that the database exists.`
+            : `Storage is not reachable: ${message.slice(0, 200)}`,
       );
     }
   }

@@ -58,6 +58,11 @@ function createPool(url: string): Pool {
   });
 }
 
+/** The one-time copy from Vercel Blob failed; the message says what to do. */
+export class ImportError extends Error {
+  name = "ImportError";
+}
+
 export class MysqlDriver implements StorageDriver {
   readonly name = "mysql" as const;
   private ready: Promise<void> | null = null;
@@ -93,6 +98,21 @@ export class MysqlDriver implements StorageDriver {
     if (!source) return;
     const [done] = await this.pool.execute<RowDataPacket[]>(`SELECT 1 FROM ${TABLE} WHERE doc_key = 'users.json'`);
     if (done.length > 0) return;
+    try {
+      await this.copyFrom(source);
+    } catch (error) {
+      console.error("[storage] import from Blob failed", error);
+      const detail = error instanceof Error ? error.message : String(error);
+      // Refuse to start empty: that would create a fresh admin account and strand the old data.
+      throw new ImportError(
+        `Could not copy your existing data from the Vercel Blob store into the database (${detail.slice(0, 160)}). ` +
+          `If the Blob store shows "Limits Exceeded", wait until its usage resets and redeploy, ` +
+          `or disconnect the Blob store from this project to start with an empty database instead.`,
+      );
+    }
+  }
+
+  private async copyFrom(source: StorageDriver) {
     const keys = (await source.list("")).sort((a, b) => Number(a === "users.json") - Number(b === "users.json"));
     let copied = 0;
     for (const key of keys) {

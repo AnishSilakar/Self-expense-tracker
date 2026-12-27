@@ -30,7 +30,9 @@ export async function getConfigProblems(): Promise<string[]> {
       problems.push(
         /public/i.test(message)
           ? "The connected Blob store is Public. This app stores financial data privately: create a store with Private access, connect it, and redeploy."
-          : databaseUrl()
+          : error instanceof Error && error.name === "ImportError"
+            ? error.message
+            : databaseUrl()
             ? `The database (DATABASE_URL) is not reachable: ${message.slice(0, 200)}. Check the host, port 4000, user, password and database name, and that the database exists.`
             : `Storage is not reachable: ${message.slice(0, 200)}`,
       );
